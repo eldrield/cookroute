@@ -1,0 +1,319 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Énumération pour la difficulté des recettes
+enum Difficulty {
+  FACILE
+  MOYEN
+  DIFFICILE
+}
+
+// Énumération pour les types de repas
+enum MealType {
+  MATIN
+  MIDI
+  SOIR
+}
+
+// Rôles utilisateurs
+enum UserRole {
+  ADMIN
+  USER
+}
+
+// Statut / plan d'abonnement
+enum SubscriptionPlan {
+  FREE         // compte gratuit classique (avec pubs, options limitées)
+  FREE_TRIAL   // période d'essai
+  SUBSCRIBED   // abonnement actif
+}
+
+// Table des utilisateurs
+model User {
+  id                String           @id @default(cuid())
+  email             String           @unique
+  passwordHash      String?          @map("password_hash") // bcrypt, jamais le mot de passe en clair
+  name              String?
+  countryId         Int?             @map("country_id")
+  languageCode      String?          @db.VarChar(5) @map("language_code")
+  role              UserRole         @default(USER)
+  subscriptionPlan  SubscriptionPlan @default(FREE) @map("subscription_plan")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  country       Country?      @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  language      Language?     @relation(fields: [languageCode], references: [code], onDelete: SetNull)
+  recipes       Recipe[]
+  mealPlannings MealPlanning[]
+  shoppingLists ShoppingList[]
+
+  @@map("users")
+}
+
+// Table des recettes principales
+model Recipe {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(255)
+  description String?  @db.Text
+  prepTime    Int      @default(0) // en minutes
+  cookTime    Int      @default(0) // en minutes
+  servings    Int      @default(1)
+  difficulty  Difficulty @default(FACILE)
+  
+  // Gestion des utilisateurs et visibilité
+  userId      String?  @map("user_id") // Propriétaire de la recette
+  isPublic    Boolean  @default(false) @map("is_public") // Recette publique ou privée
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ingredients   RecipeIngredient[]
+  steps         RecipeStep[]
+  mealPlannings MealPlanning[]
+
+  @@map("recipes")
+}
+
+// Table des ingrédients de base
+model Ingredient {
+  id               Int      @id @default(autoincrement())
+  name             String   @unique @db.VarChar(255)
+  category         String?  @db.VarChar(100) // légumes, viandes, épices, etc.
+  description      String?  @db.Text
+  
+  // Prix de base
+  basePrice        Decimal? @db.Decimal(10, 2)
+  baseQuantity     Decimal? @db.Decimal(10, 2)
+  baseUnit         String?  @db.VarChar(20)
+  
+  // Informations nutritionnelles
+  calories         Int?
+  caloriesQuantity Decimal? @db.Decimal(10, 2)
+  caloriesUnit     String?  @db.VarChar(20)
+  
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  recipeIngredients RecipeIngredient[]
+  shoppingListItems ShoppingListItem[]
+  prices           IngredientPrice[]
+  translations     IngredientTranslation[]
+
+  @@map("ingredients")
+}
+
+// Table des pays
+model Country {
+  id             Int      @id @default(autoincrement())
+  code           String   @unique @db.VarChar(2) // 'CA', 'FR'
+  name           String   @db.VarChar(100)       // 'Canada', 'France'
+  currency       String   @db.VarChar(3)        // 'CAD', 'EUR'
+  currencySymbol String?  @db.VarChar(5) @map("currency_symbol") // '$', '€'
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  stores    Store[]
+  users     User[]
+  languages Language[]
+
+  @@map("countries")
+}
+
+// Table des langues
+model Language {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(5) // 'fr-CA', 'en-CA', 'fr-FR'
+  name      String   @db.VarChar(50)        // 'Français (Canada)', 'English (Canada)'
+  flagEmoji String?  @db.VarChar(10) @map("flag_emoji") // '🇨🇦', '🇫🇷'
+  countryId Int      @map("country_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  country               Country                @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  users                 User[]
+  ingredientTranslations IngredientTranslation[]
+  categoryTranslations  CategoryTranslation[]
+
+  @@map("languages")
+}
+
+// Table des magasins
+model Store {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  countryId   Int      @map("country_id")
+  description String?
+  website     String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  country          Country           @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  ingredientPrices IngredientPrice[]
+
+  // Un magasin peut exister dans plusieurs pays
+  @@unique([name, countryId])
+  @@map("stores")
+}
+
+// Table des prix des ingrédients par magasin
+model IngredientPrice {
+  id           Int      @id @default(autoincrement())
+  ingredientId Int      @map("ingredient_id")
+  storeId      Int      @map("store_id")
+  price        Decimal  @db.Decimal(10, 2)
+  quantity     Decimal  @db.Decimal(10, 2)
+  unit         String   @db.VarChar(20)
+  pricePerUnit Decimal  @db.Decimal(10, 2) @map("price_per_unit")
+  lastUpdated  DateTime @default(now()) @map("last_updated")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  store      Store      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([ingredientId, storeId])
+  @@index([ingredientId])
+  @@index([storeId])
+  @@map("ingredient_prices")
+}
+
+// Table de liaison recettes-ingrédients avec quantités et infos nutritionnelles
+model RecipeIngredient {
+  id       Int @id @default(autoincrement())
+  recipeId Int @map("recipe_id")
+  ingredientId Int @map("ingredient_id")
+  
+  // Quantité utilisée dans la recette
+  quantity Float
+  unit     String @db.VarChar(50) // g, kg, ml, l, oz, pièce, etc.
+  
+  // Informations commerciales
+  packagePrice    Float? @map("package_price") // prix du paquet
+  packageQuantity Float? @map("package_quantity") // quantité dans le paquet
+  packageUnit     String? @db.VarChar(50) @map("package_unit") // unité du paquet
+  
+  // Informations nutritionnelles
+  calories         Int?    // calories pour la quantité de référence
+  caloriesQuantity Float?  @map("calories_quantity") // quantité de référence pour les calories
+  caloriesUnit     String? @db.VarChar(50) @map("calories_unit") // unité de référence
+
+  // Relations
+  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@map("recipe_ingredients")
+}
+
+// Table des étapes de préparation
+model RecipeStep {
+  id          Int    @id @default(autoincrement())
+  recipeId    Int    @map("recipe_id")
+  stepNumber  Int    @map("step_number")
+  description String @db.Text
+  timeMinutes Int    @default(0) @map("time_minutes") // temps pour cette étape
+
+  // Relations
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([recipeId, stepNumber])
+  @@map("recipe_steps")
+}
+
+// Table de planification des repas
+model MealPlanning {
+  id       Int      @id @default(autoincrement())
+  date     DateTime @db.Date
+  mealType MealType @map("meal_type")
+  recipeId Int?     @map("recipe_id")
+  userId   String?  @map("user_id") // Planification par utilisateur
+
+  // Relations
+  recipe Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([date, mealType, userId])
+  @@map("meal_planning")
+}
+
+// Table des listes de courses
+model ShoppingList {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(255)
+  userId      String?  @map("user_id") // Liste par utilisateur
+  createdAt   DateTime @default(now()) @map("created_at")
+  isCompleted Boolean  @default(false) @map("is_completed")
+
+  // Relations
+  user  User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items ShoppingListItem[]
+
+  @@map("shopping_lists")
+}
+
+// Table des articles des listes de courses
+model ShoppingListItem {
+  id             Int     @id @default(autoincrement())
+  shoppingListId Int     @map("shopping_list_id")
+  ingredientId   Int     @map("ingredient_id")
+  quantity       Float
+  unit           String  @db.VarChar(50)
+  isPurchased    Boolean @default(false) @map("is_purchased")
+  estimatedPrice Float?  @map("estimated_price")
+
+  // Relations
+  shoppingList ShoppingList @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient   @relation(fields: [ingredientId], references: [id])
+
+  @@map("shopping_list_items")
+}
+
+// Table des traductions d'ingrédients
+model IngredientTranslation {
+  id           Int      @id @default(autoincrement())
+  ingredientId Int      @map("ingredient_id")
+  languageCode String   @db.VarChar(5) @map("language_code")
+  name         String   @db.VarChar(100)
+  description  String?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  language   Language   @relation(fields: [languageCode], references: [code], onDelete: Cascade)
+
+  @@unique([ingredientId, languageCode])
+  @@map("ingredient_translations")
+}
+
+// Table des traductions de catégories
+model CategoryTranslation {
+  id           Int      @id @default(autoincrement())
+  categoryKey  String   @db.VarChar(50) @map("category_key") // 'vegetables', 'fruits'
+  languageCode String   @db.VarChar(5) @map("language_code")
+  name         String   @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  language Language @relation(fields: [languageCode], references: [code], onDelete: Cascade)
+
+  @@unique([categoryKey, languageCode])
+  @@map("category_translations")
+}

@@ -1,0 +1,16 @@
+# Dépendances et builds
+node_modules
+dist
+coverage
+
+# Secrets — ne jamais commiter
+.env
+.env.*
+!.env.example
+
+# Logs et fichiers système
+*.log
+.DS_Store
+.vercel
+.idea
+.vscode/*
