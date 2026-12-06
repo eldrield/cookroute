@@ -6,7 +6,7 @@ CookRoute calcule le coût de chaque recette à partir du prix des ingrédients,
 de la semaine avec le coût et les calories par jour, et génère la liste de courses correspondante.
 L'interface est disponible en 4 variantes (français et anglais, Canada et France) avec la devise du pays.
 
-🔗 **Démo en ligne : _lien à venir_** — bouton « Essayer avec le compte de démo » sur la page de connexion.
+🔗 **Démo en ligne : [cookroute.louis-brunon.ca](https://cookroute.louis-brunon.ca)** — bouton « Essayer avec le compte de démo » sur la page de connexion.
 
 ---
 
