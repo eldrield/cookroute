@@ -49,3 +49,21 @@ export const planningService = {
     return apiFetch(`/planning/${dateISO}/${MEAL_TYPES[mealKey]}`, { method: 'DELETE' });
   },
 };
+
+export const shoppingService = {
+  /** Génère (ou régénère) la liste de courses de la semaine à partir du planning. */
+  async generateForWeek(mondayISO) {
+    const data = await apiFetch('/shopping/from-planning', {
+      method: 'POST',
+      body: JSON.stringify({ week: mondayISO }),
+    });
+    return data.list;
+  },
+
+  setPurchased(listId, itemId, isPurchased) {
+    return apiFetch(`/shopping/${listId}/items/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isPurchased }),
+    });
+  },
+};

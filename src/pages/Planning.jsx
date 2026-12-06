@@ -4,6 +4,7 @@ import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
 import { useUserSync } from '../hooks/useUserSync';
 import WeekCalendar from '../components/WeekCalendar';
+import PlanningActions from '../components/PlanningActions';
 import { useAuth } from '../context/AuthContext';
 import { planningService, emptyWeek, mondayOf, toISODate } from '../services/planningService';
 
@@ -514,20 +515,13 @@ const Planning = () => {
             </div>
           </div>
           
-          {/* Footer avec les actions */}
-          <div className="bg-light-gray-50 dark:bg-gray-700 px-6 py-4 border-t border-light-gray-200 dark:border-gray-600">
-            <div className="flex flex-wrap gap-3 justify-center sm:justify-start">
-              <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-light-blue-600 dark:text-light-blue-400 bg-white dark:bg-gray-600 border border-light-blue-200 dark:border-light-blue-500 rounded-lg hover:bg-light-blue-50 dark:hover:bg-gray-500 transition-colors">
-                📋 Générer liste de courses
-              </button>
-              <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-green-600 dark:text-green-400 bg-white dark:bg-gray-600 border border-green-200 dark:border-green-500 rounded-lg hover:bg-green-50 dark:hover:bg-gray-500 transition-colors">
-                💰 Calculer coût total
-              </button>
-              <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-purple-600 dark:text-purple-400 bg-white dark:bg-gray-600 border border-purple-200 dark:border-purple-500 rounded-lg hover:bg-purple-50 dark:hover:bg-gray-500 transition-colors">
-                📤 Exporter planning
-              </button>
-            </div>
-          </div>
+          {/* Actions : liste de courses, coût total, export */}
+          <PlanningActions
+            days={days}
+            weeklyPlan={weeklyPlan}
+            mondayISO={mondayISO}
+            getRecipeDetails={getRecipeDetails}
+          />
         </div>
       </div>
     </div>

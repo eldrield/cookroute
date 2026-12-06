@@ -52,6 +52,18 @@ describe('Planning et liste de courses', () => {
     expect(res.body.list.items[0].estimatedPrice).toBe(13.98);
   });
 
+  it('régénérer la liste de la semaine la remplace au lieu de la dupliquer', async () => {
+    const alice = await signedInAgent('alice@example.com');
+    const { body } = await alice.agent.post('/api/recipes').send(sampleRecipe());
+    await alice.agent.put('/api/planning/2026-12-01/MIDI').send({ recipeId: body.recipe.id });
+
+    await alice.agent.post('/api/shopping/from-planning').send({ week: '2026-12-01' });
+    await alice.agent.post('/api/shopping/from-planning').send({ week: '2026-12-01' });
+
+    const lists = await alice.agent.get('/api/shopping');
+    expect(lists.body.lists).toHaveLength(1);
+  });
+
   it('estime un coût au prorata du paquet', () => {
     expect(estimateCost({ quantity: 225, unit: 'g', packagePrice: 6.99, packageQuantity: 450, packageUnit: 'g' })).toBe(3.5);
     expect(estimateCost({ quantity: 1, unit: 'pièce', packagePrice: null })).toBeNull();

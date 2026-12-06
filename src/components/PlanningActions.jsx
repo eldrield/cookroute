@@ -1,0 +1,219 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../context/I18nContext';
+import { shoppingService, dateOfDay } from '../services/planningService';
+
+const MEALS = [
+  { key: 'matin', label: 'Déjeuner' },
+  { key: 'midi', label: 'Dîner' },
+  { key: 'soir', label: 'Souper' },
+];
+
+/**
+ * Actions sous le planning : liste de courses, coût total de la semaine, export CSV.
+ * `days` : [{ key, label }] · `weeklyPlan` : { lundi: { matin: 'Recette', … }, … }
+ * `getRecipeDetails(nom)` : { cost, time, calories }
+ */
+const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
+  const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
+  const { formatPrice } = useI18n();
+
+  const [panel, setPanel] = useState(null); // 'shopping' | 'cost' | null
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Tous les repas planifiés de la semaine, à plat
+  const plannedMeals = days.flatMap(({ key, label }) =>
+    MEALS.filter((m) => weeklyPlan[key]?.[m.key]).map((m) => {
+      const recipe = weeklyPlan[key][m.key];
+      const details = getRecipeDetails(recipe) ?? { cost: '0', calories: 0, time: 0 };
+      return { dayKey: key, dayLabel: label, meal: m.label, recipe, ...details, cost: Number(details.cost) };
+    }),
+  );
+  const hasMeals = plannedMeals.length > 0;
+
+  const totals = plannedMeals.reduce(
+    (acc, m) => ({ cost: acc.cost + m.cost, calories: acc.calories + m.calories }),
+    { cost: 0, calories: 0 },
+  );
+
+  const toggle = (name) => setPanel((current) => (current === name ? null : name));
+
+  const generateShoppingList = async () => {
+    if (!isAuthenticated) {
+      navigate('/connexion');
+      return;
+    }
+    setPanel('shopping');
+    setLoading(true);
+    setError(null);
+    try {
+      setList(await shoppingService.generateForWeek(mondayISO));
+    } catch (err) {
+      setError(err.message);
+      setList(null);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const togglePurchased = async (item) => {
+    const next = !item.isPurchased;
+    // Mise à jour optimiste : la case se coche tout de suite, on annule si le serveur refuse
+    setList((l) => ({ ...l, items: l.items.map((i) => (i.id === item.id ? { ...i, isPurchased: next } : i)) }));
+    try {
+      await shoppingService.setPurchased(list.id, item.id, next);
+    } catch {
+      setList((l) => ({ ...l, items: l.items.map((i) => (i.id === item.id ? { ...i, isPurchased: !next } : i)) }));
+    }
+  };
+
+  const exportCsv = () => {
+    const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+    const rows = [
+      ['Jour', 'Date', 'Repas', 'Recette', 'Coût estimé', 'Calories', 'Temps (min)'],
+      ...plannedMeals.map((m) => [
+        m.dayLabel,
+        dateOfDay(mondayISO, m.dayKey),
+        m.meal,
+        m.recipe,
+        m.cost.toFixed(2).replace('.', ','),
+        m.calories,
+        m.time,
+      ]),
+      [],
+      ['Total', '', '', '', totals.cost.toFixed(2).replace('.', ','), totals.calories, ''],
+    ];
+    // Point-virgule + BOM UTF-8 : s'ouvre correctement dans Excel en français
+    const csv = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `planning-cookroute-${mondayISO}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const buttonBase =
+    'flex items-center gap-2 px-4 py-2 text-sm font-medium bg-white dark:bg-gray-600 border rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+
+  const items = list?.items ?? [];
+  const purchased = items.filter((i) => i.isPurchased).length;
+  const listTotal = items.reduce((sum, i) => sum + (i.estimatedPrice ?? 0), 0);
+
+  return (
+    <div className="bg-light-gray-50 dark:bg-gray-700 px-6 py-4 border-t border-light-gray-200 dark:border-gray-600">
+      <div className="flex flex-wrap gap-3 justify-center sm:justify-start">
+        <button
+          type="button"
+          onClick={generateShoppingList}
+          disabled={!hasMeals || loading}
+          className={`${buttonBase} text-light-blue-600 dark:text-light-blue-400 border-light-blue-200 dark:border-light-blue-500 hover:bg-light-blue-50 dark:hover:bg-gray-500`}
+        >
+          📋 {loading ? 'Génération…' : 'Générer liste de courses'}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggle('cost')}
+          disabled={!hasMeals}
+          aria-expanded={panel === 'cost'}
+          className={`${buttonBase} text-green-600 dark:text-green-400 border-green-200 dark:border-green-500 hover:bg-green-50 dark:hover:bg-gray-500`}
+        >
+          💰 Calculer coût total
+        </button>
+        <button
+          type="button"
+          onClick={exportCsv}
+          disabled={!hasMeals}
+          className={`${buttonBase} text-purple-600 dark:text-purple-400 border-purple-200 dark:border-purple-500 hover:bg-purple-50 dark:hover:bg-gray-500`}
+        >
+          📤 Exporter planning
+        </button>
+      </div>
+
+      {!hasMeals && (
+        <p className="mt-3 text-sm text-light-gray-500 dark:text-gray-400">
+          Planifiez au moins un repas cette semaine pour utiliser ces actions.
+        </p>
+      )}
+
+      {panel === 'cost' && hasMeals && (
+        <div className="mt-4 rounded-lg border border-green-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-4">
+          <h3 className="font-semibold text-light-gray-900 dark:text-white mb-3">Coût de la semaine</h3>
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+            <div>
+              <dt className="text-light-gray-500 dark:text-gray-400">Coût total</dt>
+              <dd className="text-lg font-semibold text-green-600 dark:text-green-400">{formatPrice(totals.cost)}</dd>
+            </div>
+            <div>
+              <dt className="text-light-gray-500 dark:text-gray-400">Repas planifiés</dt>
+              <dd className="text-lg font-semibold text-light-gray-900 dark:text-white">{plannedMeals.length}</dd>
+            </div>
+            <div>
+              <dt className="text-light-gray-500 dark:text-gray-400">Coût moyen par repas</dt>
+              <dd className="text-lg font-semibold text-light-gray-900 dark:text-white">{formatPrice(totals.cost / plannedMeals.length)}</dd>
+            </div>
+            <div>
+              <dt className="text-light-gray-500 dark:text-gray-400">Calories</dt>
+              <dd className="text-lg font-semibold text-orange-600 dark:text-orange-400">{totals.calories.toLocaleString('fr-CA')} kcal</dd>
+            </div>
+          </dl>
+          <p className="mt-3 text-xs text-light-gray-500 dark:text-gray-400">
+            Coût des recettes entières, calculé au prorata du prix des paquets d'ingrédients.
+          </p>
+        </div>
+      )}
+
+      {panel === 'shopping' && (
+        <div className="mt-4 rounded-lg border border-light-blue-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h3 className="font-semibold text-light-gray-900 dark:text-white">Liste de courses de la semaine</h3>
+            {items.length > 0 && (
+              <span className="text-sm text-light-gray-500 dark:text-gray-400">
+                {purchased}/{items.length} articles · environ {formatPrice(listTotal)}
+              </span>
+            )}
+          </div>
+
+          {loading && <p className="text-sm text-light-gray-500">Génération de la liste…</p>}
+          {error && <p className="text-sm text-red-600">Impossible de générer la liste : {error}</p>}
+
+          {!loading && !error && items.length > 0 && (
+            <ul className="divide-y divide-light-gray-100 dark:divide-gray-700">
+              {[...items]
+                .sort((a, b) => a.ingredient.name.localeCompare(b.ingredient.name, 'fr'))
+                .map((item) => (
+                  <li key={item.id} className="flex items-center gap-3 py-2">
+                    <input
+                      id={`item-${item.id}`}
+                      type="checkbox"
+                      checked={item.isPurchased}
+                      onChange={() => togglePurchased(item)}
+                      className="h-4 w-4 accent-light-blue-600"
+                    />
+                    <label
+                      htmlFor={`item-${item.id}`}
+                      className={`flex-1 text-sm ${item.isPurchased ? 'line-through text-light-gray-400' : 'text-light-gray-800 dark:text-gray-200'}`}
+                    >
+                      {item.ingredient.name}
+                      <span className="ml-2 text-light-gray-500 dark:text-gray-400">
+                        {Number(item.quantity.toFixed(2)).toLocaleString('fr-CA')} {item.unit}
+                      </span>
+                    </label>
+                    {item.estimatedPrice != null && (
+                      <span className="text-sm text-light-gray-600 dark:text-gray-300">{formatPrice(item.estimatedPrice)}</span>
+                    )}
+                  </li>
+                ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default PlanningActions;

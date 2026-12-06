@@ -93,14 +93,15 @@ router.post(
       if (meals.length === 0) return res.status(400).json({ error: 'Aucun repas planifié cette semaine.' });
 
       const lines = aggregateIngredients(meals.map((m) => m.recipe));
-      const list = await prisma.shoppingList.create({
-        data: {
-          name: req.body.name ?? `Courses de la semaine du ${dates[0]}`,
-          userId: req.user.id,
-          items: { create: lines },
-        },
-        include: withItems,
-      });
+      const name = req.body.name ?? `Courses de la semaine du ${dates[0]}`;
+      // Régénérer remplace la liste de la même semaine au lieu d'en créer une en double
+      const [, list] = await prisma.$transaction([
+        prisma.shoppingList.deleteMany({ where: { userId: req.user.id, name } }),
+        prisma.shoppingList.create({
+          data: { name, userId: req.user.id, items: { create: lines } },
+          include: withItems,
+        }),
+      ]);
       res.status(201).json({ list });
     } catch (err) {
       next(err);
