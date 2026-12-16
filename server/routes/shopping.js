@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { handleValidationErrors } from '../lib/validation.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getWeekDates } from './planning.js';
+import { convertQuantity, effectiveIngredient, ingredientCost } from '../../shared/recipeMath.js';
 
 // Listes de courses : chaque utilisateur ne voit et ne modifie que les siennes.
 const router = express.Router();
@@ -12,33 +13,44 @@ router.use(requireAuth);
 const withItems = { items: { include: { ingredient: true }, orderBy: { id: 'asc' } } };
 const idParam = (name) => param(name).isInt({ min: 1 }).withMessage('ID invalide').toInt();
 
-/** Coût estimé d'une quantité, au prorata du paquet quand les unités concordent. */
-export function estimateCost({ quantity, unit, packagePrice, packageQuantity, packageUnit }) {
-  if (!packagePrice) return null;
-  if (packageQuantity && packageUnit === unit) {
-    return Math.round((quantity / packageQuantity) * packagePrice * 100) / 100;
-  }
-  return packagePrice;
+/**
+ * Coût estimé d'une quantité, au prorata du paquet (avec conversion d'unités).
+ * Si les unités ne se convertissent pas (ex. pièces vs grammes), on compte un paquet entier :
+ * c'est ce qu'il faudra acheter au minimum.
+ */
+export function estimateCost(ri) {
+  const e = effectiveIngredient(ri);
+  if (!e.packagePrice) return null;
+  const cost = ingredientCost(ri);
+  return Math.round((cost ?? e.packagePrice) * 100) / 100;
 }
 
-/** Regroupe les ingrédients de plusieurs recettes (même ingrédient + même unité = une ligne). */
+/**
+ * Regroupe les ingrédients de plusieurs recettes : un même ingrédient forme une seule ligne
+ * quand ses unités se convertissent (ex. 500 g + 1 kg = 1500 g), sinon une ligne par unité.
+ */
 export function aggregateIngredients(recipes) {
-  const lines = new Map();
+  const lines = [];
   for (const recipe of recipes) {
     for (const ri of recipe.ingredients) {
-      const key = `${ri.ingredientId}_${ri.unit}`;
-      const line = lines.get(key) ?? { ingredientId: ri.ingredientId, unit: ri.unit, quantity: 0, estimatedPrice: 0, priced: false };
-      line.quantity += ri.quantity;
+      let line = lines.find(
+        (l) => l.ingredientId === ri.ingredientId && convertQuantity(ri.quantity, ri.unit, l.unit) !== null,
+      );
+      if (!line) {
+        line = { ingredientId: ri.ingredientId, unit: ri.unit, quantity: 0, estimatedPrice: 0, priced: false };
+        lines.push(line);
+      }
+      line.quantity += convertQuantity(ri.quantity, ri.unit, line.unit);
       const cost = estimateCost(ri);
       if (cost !== null) {
         line.estimatedPrice += cost;
         line.priced = true;
       }
-      lines.set(key, line);
     }
   }
-  return [...lines.values()].map(({ priced, estimatedPrice, ...l }) => ({
+  return lines.map(({ priced, estimatedPrice, quantity, ...l }) => ({
     ...l,
+    quantity: Math.round(quantity * 100) / 100,
     estimatedPrice: priced ? Math.round(estimatedPrice * 100) / 100 : null,
   }));
 }
@@ -88,7 +100,7 @@ router.post(
           recipeId: { not: null },
           date: { gte: new Date(`${dates[0]}T00:00:00Z`), lte: new Date(`${dates[6]}T00:00:00Z`) },
         },
-        include: { recipe: { include: { ingredients: true } } },
+        include: { recipe: { include: { ingredients: { include: { ingredient: true } } } } },
       });
       if (meals.length === 0) return res.status(400).json({ error: 'Aucun repas planifié cette semaine.' });
 

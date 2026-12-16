@@ -13,7 +13,9 @@ L'interface est disponible en 4 variantes (français et anglais, Canada et Franc
 ## Fonctionnalités
 
 - **Recettes** publiques ou privées, avec ingrédients, étapes, temps de préparation et de cuisson.
-- **Coût par recette et par portion**, calculé au prorata du prix des paquets ; **calories** par recette.
+- **Coût par recette et par portion**, calculé au prorata du prix des paquets, avec conversion d'unités
+  (g ↔ kg, ml ↔ l, cuillères, tasses) ; **calories** par recette. Sans prix saisi sur la recette, le prix du
+  catalogue d'ingrédients est utilisé.
 - **Planning hebdomadaire** (déjeuner, dîner, souper) enregistré sur le compte, avec totaux par jour.
 - **Liste de courses** générée depuis le planning : ingrédients regroupés, coût estimé.
 - **Catalogue d'ingrédients** avec prix par enseigne (données indicatives).
@@ -97,8 +99,6 @@ de courses.
 
 ## Pistes d'amélioration
 
-- Interface de la liste de courses (l'API existe et est testée).
-- Conversion d'unités (g ↔ kg, ml ↔ l) pour comparer des paquets de formats différents.
 - Code TypeScript et tests du front.
 
 ---

@@ -1,4 +1,5 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
+import { recipeCost, recipeCalories, recipePackagesCost, ingredientCost } from '../../shared/recipeMath.js';
 import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
 
@@ -36,42 +37,13 @@ const RecipeDetail = () => {
   }
 
   // Calculer le coût total de la recette
-  const calculateRecipeCost = () => {
-    if (!recipe.ingredients) return 0;
-    return recipe.ingredients.reduce((total, ingredient) => {
-      if (ingredient.packagePrice && ingredient.packageQuantity && ingredient.quantity) {
-        const pricePerUnit = ingredient.packagePrice / ingredient.packageQuantity;
-        return total + (pricePerUnit * ingredient.quantity);
-      }
-      return total;
-    }, 0);
-  };
+  const calculateRecipeCost = () => recipeCost(recipe);
 
   // Calculer les calories totales de la recette
-  const calculateRecipeCalories = () => {
-    if (!recipe.ingredients) return 0;
-    return recipe.ingredients.reduce((total, ingredient) => {
-      if (!ingredient.calories || !ingredient.caloriesQuantity || !ingredient.quantity) return total;
-      
-      let ratio = ingredient.quantity / ingredient.caloriesQuantity;
-      
-      // Ajustement pour les unités courantes
-      if (ingredient.unit === 'kg' && ingredient.caloriesUnit === 'g') ratio *= 1000;
-      if (ingredient.unit === 'g' && ingredient.caloriesUnit === 'kg') ratio /= 1000;
-      if (ingredient.unit === 'l' && ingredient.caloriesUnit === 'ml') ratio *= 1000;
-      if (ingredient.unit === 'ml' && ingredient.caloriesUnit === 'l') ratio /= 1000;
-      
-      return total + Math.round(ingredient.calories * ratio);
-    }, 0);
-  };
+  const calculateRecipeCalories = () => recipeCalories(recipe);
 
   // Calculer le coût total au commerce
-  const calculateCommerceCost = () => {
-    if (!recipe.ingredients) return 0;
-    return recipe.ingredients.reduce((total, ingredient) => {
-      return total + (ingredient.packagePrice || 0);
-    }, 0);
-  };
+  const calculateCommerceCost = () => recipePackagesCost(recipe);
 
   const totalCost = calculateRecipeCost();
   const totalCalories = calculateRecipeCalories();
@@ -169,10 +141,7 @@ const RecipeDetail = () => {
             {recipe.ingredients && recipe.ingredients.length > 0 ? (
               <div className="space-y-3">
                 {recipe.ingredients.map((ingredient, index) => {
-                  const pricePerUnit = ingredient.packagePrice && ingredient.packageQuantity 
-                    ? ingredient.packagePrice / ingredient.packageQuantity 
-                    : 0;
-                  const ingredientCost = pricePerUnit * (ingredient.quantity || 0);
+                  const lineCost = ingredientCost(ingredient) ?? 0;
                   
                   return (
                     <div key={index} className="flex items-center justify-between p-3 bg-light-gray-50 dark:bg-gray-700 rounded-lg">
@@ -189,10 +158,10 @@ const RecipeDetail = () => {
                           {ingredient.quantity} {ingredient.unit}
                         </div>
                       </div>
-                      {ingredientCost > 0 && (
+                      {lineCost > 0 && (
                         <div className="text-right">
                           <div className="font-semibold text-light-gray-900 dark:text-white">
-                            {formatPrice(ingredientCost)}
+                            {formatPrice(lineCost)}
                           </div>
                         </div>
                       )}
