@@ -73,4 +73,17 @@ describe('Planning et liste de courses', () => {
     ]);
     expect(lines).toEqual([{ ingredientId: 1, unit: 'g', quantity: 200, estimatedPrice: 2 }]);
   });
+
+  it('additionne un même ingrédient dans des unités différentes', () => {
+    expect(estimateCost({ quantity: 500, unit: 'g', packagePrice: 4, packageQuantity: 1, packageUnit: 'kg' })).toBe(2);
+    const lines = aggregateIngredients([
+      { ingredients: [{ ingredientId: 1, unit: 'g', quantity: 500, packagePrice: 4, packageQuantity: 1, packageUnit: 'kg' }] },
+      { ingredients: [{ ingredientId: 1, unit: 'kg', quantity: 1, packagePrice: 4, packageQuantity: 1, packageUnit: 'kg' }] },
+      { ingredients: [{ ingredientId: 1, unit: 'pièce', quantity: 2 }] },
+    ]);
+    expect(lines).toEqual([
+      { ingredientId: 1, unit: 'g', quantity: 1500, estimatedPrice: 6 },
+      { ingredientId: 1, unit: 'pièce', quantity: 2, estimatedPrice: null },
+    ]);
+  });
 });

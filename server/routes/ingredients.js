@@ -8,6 +8,15 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 const router = express.Router();
 
 // Validation pour les ingrédients
+const optionalNumber = (field, label) =>
+  body(field)
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0, max: 1000000 })
+    .withMessage(`${label} doit être un nombre positif`)
+    .toFloat();
+const optionalUnit = (field) =>
+  body(field).optional({ values: 'falsy' }).trim().isLength({ max: 20 }).withMessage('Unité invalide (20 caractères max)');
+
 const validateIngredient = [
   body('name')
     .trim()
@@ -17,9 +26,59 @@ const validateIngredient = [
     .optional()
     .trim()
     .isLength({ max: 100 })
-    .withMessage('La catégorie ne peut pas dépasser 100 caractères')
+    .withMessage('La catégorie ne peut pas dépasser 100 caractères'),
+  body('description').optional({ values: 'falsy' }).trim().isLength({ max: 5000 }),
+  optionalNumber('basePrice', 'Le prix'),
+  optionalNumber('baseQuantity', 'La quantité du paquet'),
+  optionalUnit('baseUnit'),
+  optionalNumber('calories', 'Les calories'),
+  optionalNumber('caloriesQuantity', 'La quantité de référence des calories'),
+  optionalUnit('caloriesUnit'),
+  body('prices').optional().isArray({ max: 50 }).withMessage('Les prix doivent être une liste'),
+  body('prices.*.storeId').isInt({ min: 1 }).withMessage('Magasin invalide').toInt(),
+  body('prices.*.price').isFloat({ min: 0, max: 100000 }).withMessage('Prix invalide').toFloat(),
+  body('prices.*.quantity').isFloat({ gt: 0, max: 1000000 }).withMessage('Quantité invalide').toFloat(),
+  body('prices.*.unit').trim().isLength({ min: 1, max: 20 }).withMessage('Unité invalide'),
 ];
 
+const blankToNull = (v) => (v === undefined || v === null || v === '' ? null : v);
+
+/**
+ * Champs d'un ingrédient à enregistrer. Sans prix de base mais avec des prix par magasin,
+ * le prix de base reprend le moins cher au poids/volume : c'est lui qui sert au coût des recettes.
+ */
+function ingredientFields(body) {
+  const fields = {
+    name: body.name,
+    category: blankToNull(body.category),
+    description: blankToNull(body.description),
+    basePrice: blankToNull(body.basePrice),
+    baseQuantity: blankToNull(body.baseQuantity),
+    baseUnit: body.basePrice ? blankToNull(body.baseUnit) : null,
+    calories: body.calories ? Math.round(body.calories) : null,
+    caloriesQuantity: blankToNull(body.caloriesQuantity),
+    caloriesUnit: body.calories ? blankToNull(body.caloriesUnit) : null,
+  };
+  const prices = body.prices ?? [];
+  if (!fields.basePrice && prices.length > 0) {
+    const cheapest = [...prices].sort((a, b) => a.price / a.quantity - b.price / b.quantity)[0];
+    fields.basePrice = cheapest.price;
+    fields.baseQuantity = cheapest.quantity;
+    fields.baseUnit = cheapest.unit;
+  }
+  return fields;
+}
+
+/** Données des prix par magasin (une ligne par magasin). */
+const priceRows = (ingredientId, prices = []) =>
+  [...new Map(prices.map((p) => [p.storeId, p])).values()].map((p) => ({
+    ingredientId,
+    storeId: p.storeId,
+    price: p.price,
+    quantity: p.quantity,
+    unit: p.unit,
+    pricePerUnit: Math.round((p.price / p.quantity) * 100) / 100,
+  }));
 
 // GET /api/ingredients - Récupérer tous les ingrédients
 router.get('/', async (req, res) => {
@@ -141,7 +200,7 @@ router.get('/:id', [
 // POST /api/ingredients - Créer un nouvel ingrédient
 router.post('/', requireAuth, validateIngredient, handleValidationErrors, async (req, res) => {
   try {
-    const { name, category } = req.body;
+    const { name } = req.body;
     
     // Vérifier si l'ingrédient existe déjà
     const existingIngredient = await prisma.ingredient.findUnique({
@@ -155,11 +214,12 @@ router.post('/', requireAuth, validateIngredient, handleValidationErrors, async 
       });
     }
     
-    const ingredient = await prisma.ingredient.create({
-      data: {
-        name,
-        category: category || null
-      }
+    const fields = ingredientFields(req.body);
+    const ingredient = await prisma.$transaction(async (tx) => {
+      const created = await tx.ingredient.create({ data: fields });
+      const rows = priceRows(created.id, req.body.prices);
+      if (rows.length > 0) await tx.ingredientPrice.createMany({ data: rows });
+      return tx.ingredient.findUnique({ where: { id: created.id }, include: { prices: true } });
     });
     
     logger.info(`Nouvel ingrédient créé: ${name}`, { id: ingredient.id });
@@ -186,7 +246,7 @@ router.put('/:id', requireAuth, [
 ], handleValidationErrors, async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category } = req.body;
+    const { name } = req.body;
     
     // Vérifier que l'ingrédient existe
     const existingIngredient = await prisma.ingredient.findUnique({
@@ -214,12 +274,21 @@ router.put('/:id', requireAuth, [
       }
     }
     
-    const ingredient = await prisma.ingredient.update({
-      where: { id: parseInt(id) },
-      data: {
-        name,
-        category: category || null
+    // Les prix par magasin ne sont remplacés que s'ils sont envoyés
+    const ingredient = await prisma.$transaction(async (tx) => {
+      // Mise à jour partielle : un champ absent de la requête garde sa valeur
+      const fields = ingredientFields(req.body);
+      const derivedBase = !req.body.basePrice && (req.body.prices ?? []).length > 0;
+      const data = Object.fromEntries(
+        Object.entries(fields).filter(([key]) => key in req.body || (derivedBase && key.startsWith('base'))),
+      );
+      await tx.ingredient.update({ where: { id: parseInt(id) }, data });
+      if (Array.isArray(req.body.prices)) {
+        await tx.ingredientPrice.deleteMany({ where: { ingredientId: parseInt(id) } });
+        const rows = priceRows(parseInt(id), req.body.prices);
+        if (rows.length > 0) await tx.ingredientPrice.createMany({ data: rows });
       }
+      return tx.ingredient.findUnique({ where: { id: parseInt(id) }, include: { prices: true } });
     });
     
     logger.info(`Ingrédient modifié: ${name}`, { id: parseInt(id) });

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { recipeCost, recipeCalories } from '../../shared/recipeMath.js';
 import { Link } from 'react-router-dom';
 import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
@@ -72,29 +73,8 @@ const Planning = () => {
     const recipe = recipes.find(r => r.name === recipeName);
     if (!recipe) return { cost: '0.00', time: 0, calories: 0 };
     
-    // Calculer le coût total de la recette
-    const totalCost = recipe.ingredients?.reduce((sum, ingredient) => {
-      if (ingredient.packagePrice && ingredient.packageQuantity && ingredient.quantity) {
-        const pricePerUnit = ingredient.packagePrice / ingredient.packageQuantity;
-        return sum + (pricePerUnit * ingredient.quantity);
-      }
-      return sum;
-    }, 0) || 0;
-    
-    // Calculer les calories totales de la recette
-    const totalCalories = recipe.ingredients?.reduce((sum, ingredient) => {
-      if (!ingredient.calories || !ingredient.caloriesQuantity || !ingredient.quantity) return sum;
-      
-      let ratio = ingredient.quantity / ingredient.caloriesQuantity;
-      
-      // Ajustement pour les unités courantes
-      if (ingredient.unit === 'kg' && ingredient.caloriesUnit === 'g') ratio *= 1000;
-      if (ingredient.unit === 'g' && ingredient.caloriesUnit === 'kg') ratio /= 1000;
-      if (ingredient.unit === 'l' && ingredient.caloriesUnit === 'ml') ratio *= 1000;
-      if (ingredient.unit === 'ml' && ingredient.caloriesUnit === 'l') ratio /= 1000;
-      
-      return sum + Math.round(ingredient.calories * ratio);
-    }, 0) || 0;
+    const totalCost = recipeCost(recipe);
+    const totalCalories = recipeCalories(recipe);
     
     const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
     
