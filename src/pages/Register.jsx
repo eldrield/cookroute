@@ -324,9 +324,13 @@ const Register = () => {
               />
               <label htmlFor="terms" className="ml-2 block text-sm text-light-gray-900 dark:text-white">
                 J'accepte les{' '}
-                <a href="#" className="text-light-blue-600 dark:text-light-blue-400 hover:text-light-blue-500 dark:hover:text-light-blue-300">
+                <Link to="/conditions" target="_blank" className="text-light-blue-600 dark:text-light-blue-400 hover:text-light-blue-500 dark:hover:text-light-blue-300">
                   conditions d'utilisation
-                </a>
+                </Link>{' '}
+                et la{' '}
+                <Link to="/confidentialite" target="_blank" className="text-light-blue-600 dark:text-light-blue-400 hover:text-light-blue-500 dark:hover:text-light-blue-300">
+                  politique de confidentialité
+                </Link>
               </label>
             </div>
 

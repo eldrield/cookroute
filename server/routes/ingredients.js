@@ -5,6 +5,11 @@ import logger from '../lib/logger.js';
 import { handleValidationErrors } from '../lib/validation.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 
+/** Recettes visibles : publiques, ou appartenant à l'utilisateur connecté. */
+const visibleRecipes = (user) => ({
+  OR: [{ isPublic: true }, ...(user ? [{ userId: user.id }] : [])],
+});
+
 const router = express.Router();
 
 // Validation pour les ingrédients
@@ -97,7 +102,10 @@ router.get('/:id', [
     const ingredient = await prisma.ingredient.findUnique({
       where: { id: parseInt(id) },
       include: {
+        // Seulement les recettes publiques et celles de l'utilisateur connecté :
+        // les noms des recettes privées des autres ne doivent pas apparaître.
         recipeIngredients: {
+          where: { recipe: visibleRecipes(req.user) },
           include: {
             recipe: {
               select: {
@@ -109,7 +117,7 @@ router.get('/:id', [
         },
         _count: {
           select: {
-            recipeIngredients: true
+            recipeIngredients: { where: { recipe: visibleRecipes(req.user) } }
           }
         }
       }
@@ -179,8 +187,9 @@ router.post('/', requireAuth, validateIngredient, handleValidationErrors, async 
   }
 });
 
-// PUT /api/ingredients/:id - Modifier un ingrédient
-router.put('/:id', requireAuth, [
+// PUT /api/ingredients/:id - Modifier un ingrédient du catalogue partagé (administrateurs seulement :
+// un utilisateur, y compris le compte de démonstration public, ne peut pas changer les données des autres)
+router.put('/:id', requireAdmin, [
   param('id').isInt({ min: 1 }).withMessage('ID invalide'),
   ...validateIngredient
 ], handleValidationErrors, async (req, res) => {

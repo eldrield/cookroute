@@ -74,6 +74,34 @@ router.put(
   },
 );
 
+// GET /api/users/me/export — copie de toutes les données du compte (droit d'accès et de portabilité, Loi 25)
+router.get('/me/export', async (req, res, next) => {
+  try {
+    const [user, recipes, mealPlannings, shoppingLists] = await Promise.all([
+      prisma.user.findUnique({ where: { id: req.user.id }, include: withRelations }),
+      prisma.recipe.findMany({
+        where: { userId: req.user.id },
+        include: { ingredients: { include: { ingredient: { select: { name: true } } } }, steps: true },
+      }),
+      prisma.mealPlanning.findMany({ where: { userId: req.user.id }, include: { recipe: { select: { name: true } } } }),
+      prisma.shoppingList.findMany({
+        where: { userId: req.user.id },
+        include: { items: { include: { ingredient: { select: { name: true } } } } },
+      }),
+    ]);
+    res.setHeader('Content-Disposition', 'attachment; filename="cookroute-mes-donnees.json"');
+    res.json({
+      exporteLe: new Date().toISOString(),
+      compte: { ...toPublic(user), createdAt: user.createdAt },
+      recettes: recipes,
+      planification: mealPlannings,
+      listesEpicerie: shoppingLists,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // DELETE /api/users/me — supprime le compte et ses données personnelles
 router.delete('/me', async (req, res, next) => {
   try {

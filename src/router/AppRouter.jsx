@@ -11,6 +11,8 @@ import AddIngredient from '../pages/AddIngredient';
 import Login from '../pages/Login';
 import Register from '../pages/Register';
 import Settings from '../pages/Settings';
+import Legal from '../pages/Legal';
+import Contact from '../pages/Contact';
 
 const AppRouter = () => {
   return (
@@ -27,6 +29,10 @@ const AppRouter = () => {
         <Route path="parametres" element={<Settings />} />
         <Route path="connexion" element={<Login />} />
         <Route path="inscription" element={<Register />} />
+        <Route path="mentions-legales" element={<Legal />} />
+        <Route path="confidentialite" element={<Legal />} />
+        <Route path="conditions" element={<Legal />} />
+        <Route path="contact" element={<Contact />} />
       </Route>
     </Routes>
   );

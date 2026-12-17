@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { prisma } from './lib/prisma.js';
 import logger from './lib/logger.js';
 import { loadUser } from './middleware/auth.js';
+import { IS_PROD } from './lib/env.js';
 
 import authRoutes from './routes/auth.js';
 import usersRoutes from './routes/users.js';
@@ -32,7 +33,7 @@ app.use(
   '/api',
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: process.env.NODE_ENV === 'production' ? 300 : 10000,
+    limit: IS_PROD ? 300 : 10000,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Trop de requêtes, réessayez plus tard.' },
@@ -69,7 +70,7 @@ app.use('/api', (req, res) => {
 app.use((err, req, res, _next) => {
   logger.error('Erreur serveur', { message: err.message, path: req.path, method: req.method });
   res.status(err.status || 500).json({
-    error: process.env.NODE_ENV === 'production' ? 'Erreur interne du serveur' : err.message,
+    error: IS_PROD ? 'Erreur interne du serveur' : err.message,
   });
 });
 
