@@ -5,6 +5,7 @@ import { useI18n } from '../context/I18nContext';
 import { useUserSync } from '../hooks/useUserSync';
 import RecipeIngredients from '../components/RecipeIngredients';
 import { useAuth } from '../context/AuthContext';
+import ImportRecipe from '../components/ImportRecipe';
 
 /** Recette venue de l'API → état du formulaire. */
 const toFormRecipe = (r) => ({
@@ -45,6 +46,7 @@ const AddRecipe = () => {
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [loadState, setLoadState] = useState(editId ? 'loading' : 'ready'); // loading | ready | forbidden | missing
+  const [imported, setImported] = useState(null); // { unmatched, guessed, sourceUrl } après un import par lien
   
   // Synchroniser avec les préférences utilisateur
   useUserSync();
@@ -81,6 +83,17 @@ const AddRecipe = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId, user?.id]);
+
+  const applyDraft = (draft) => {
+    const source = draft.sourceUrl ? `\n\nSource : ${draft.sourceUrl}` : '';
+    const form = toFormRecipe({ ...draft, description: `${draft.description || ''}${source}`.trim().slice(0, 5000) });
+    setRecipe((prev) => ({ ...form, difficulty: prev.difficulty, isPublic: prev.isPublic }));
+    setImported({
+      unmatched: draft.unmatched || [],
+      guessed: (draft.ingredients || []).filter((i) => i.guessedQuantity).map((i) => i.name),
+      sourceUrl: draft.sourceUrl,
+    });
+  };
 
   const handleInputChange = (field, value) => {
     setRecipe(prev => ({
@@ -182,6 +195,34 @@ const AddRecipe = () => {
             </p>
           )}
         </div>
+
+        {!editId && user && <ImportRecipe onDraft={applyDraft} />}
+
+        {imported && (
+          <div className="mb-8 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-gray-800 dark:text-amber-200">
+            <div className="flex items-start justify-between gap-3">
+              <p className="font-semibold">Recette importée : vérifiez avant d’enregistrer.</p>
+              <button type="button" onClick={() => setImported(null)} className="shrink-0 underline">
+                Masquer
+              </button>
+            </div>
+            {imported.unmatched.length > 0 && (
+              <>
+                <p className="mt-2">
+                  Ces ingrédients ne sont pas dans votre catalogue. Ajoutez-les avec « Choisir un ingrédient » (ou créez-les dans Ingrédients) :
+                </p>
+                <ul className="mt-1 list-disc pl-5">
+                  {imported.unmatched.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {imported.guessed.length > 0 && (
+              <p className="mt-2">Quantité à préciser (la recette n’en donnait pas) : {imported.guessed.join(', ')}.</p>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-8">
           {/* Bloc 1 - Informations générales */}

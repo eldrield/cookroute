@@ -4,8 +4,15 @@ import { prisma } from '../lib/prisma.js';
 import logger from '../lib/logger.js';
 import { handleValidationErrors } from '../lib/validation.js';
 import { requireAuth } from '../middleware/auth.js';
+import rateLimit from 'express-rate-limit';
+import { IS_PROD } from '../lib/env.js';
+import { fetchPublicHtml, FetchError } from '../lib/safeFetch.js';
+import { recipeDraftFromHtml } from '../lib/recipeImport.js';
 
 const router = express.Router();
+
+// Remplaçable dans les tests (aucun accès réseau)
+export const importFetcher = { fetch: (url) => fetchPublicHtml(url) };
 
 // Validation pour la création/modification de recettes
 const validateRecipe = [
@@ -293,6 +300,41 @@ router.get('/:id', [
 });
 
 // POST /api/recipes - Créer une nouvelle recette
+// Importer une recette depuis l'adresse d'une page web : renvoie un brouillon, rien n'est enregistré.
+// Le serveur ouvre une adresse donnée par l'utilisateur : voir lib/safeFetch.js (protection SSRF).
+const importLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: IS_PROD ? 20 : 10000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `import-${req.user.id}`, // après requireAuth : toujours connecté
+  message: { error: 'Trop d’imports d’affilée, réessayez dans quelques minutes.' },
+});
+
+router.post(
+  '/import',
+  requireAuth,
+  importLimiter,
+  [body('url').isString().trim().isLength({ min: 8, max: 2000 }).withMessage('Adresse invalide')],
+  handleValidationErrors,
+  async (req, res) => {
+    let page;
+    try {
+      page = await importFetcher.fetch(req.body.url);
+    } catch (err) {
+      if (err instanceof FetchError) return res.status(err.status).json({ error: err.message });
+      logger.error('Import de recette :', err);
+      return res.status(502).json({ error: 'Impossible de lire cette page' });
+    }
+    const catalog = await prisma.ingredient.findMany({ select: { id: true, name: true, category: true } });
+    const draft = recipeDraftFromHtml(page.body, catalog);
+    if (!draft) {
+      return res.status(422).json({ error: 'Aucune recette lisible sur cette page. Essayez un site de recettes connu.' });
+    }
+    res.json({ draft: { ...draft, sourceUrl: page.url } });
+  },
+);
+
 router.post('/', requireAuth, validateRecipe, handleValidationErrors, async (req, res) => {
   try {
     const { name, description, prepTime, cookTime, servings, difficulty, isPublic, ingredients = [], steps = [] } = req.body;
