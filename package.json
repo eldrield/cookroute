@@ -12,6 +12,7 @@
     "dev:web": "vite --port 5173",
     "dev:api": "node --watch server/dev.js",
     "build": "vite build",
+    "vercel-build": "node scripts/vercel-build.mjs",
     "preview": "vite preview",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate deploy",

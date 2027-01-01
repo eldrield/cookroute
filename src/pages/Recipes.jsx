@@ -1,12 +1,35 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { recipeCost, recipeCalories } from '../../shared/recipeMath.js';
+import { Link, useNavigate } from 'react-router-dom';
 import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
+import { useAuth } from '../context/AuthContext';
 
 const Recipes = () => {
-  const { recipes } = useRecipes();
+  const { recipes: allRecipes, savedRecipes, isSaved, toggleSaved } = useRecipes();
   const { formatPrice } = useI18n();
-  const [activeTab, setActiveTab] = useState('mes-recettes');
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  // Sans compte, seules les recettes publiques existent : on ouvre sur cet onglet
+  const [activeTab, setActiveTab] = useState(user ? 'mes-recettes' : 'publiques');
+
+  const mine = allRecipes.filter((r) => user && r.userId === user.id);
+  const publicOthers = allRecipes.filter((r) => r.isPublic && (!user || r.userId !== user.id));
+  const tabs = [
+    { key: 'mes-recettes', label: 'Mes recettes', list: mine },
+    { key: 'sauvegardees', label: 'Sauvegardées', list: savedRecipes },
+    { key: 'publiques', label: 'Publiques', list: publicOthers },
+  ];
+  const recipes = tabs.find((tab) => tab.key === activeTab)?.list ?? mine;
+
+  const handleStar = async (recipe) => {
+    if (!user) return navigate('/connexion');
+    try {
+      await toggleSaved(recipe);
+    } catch {
+      // toggleSaved remet l'étoile comme avant si le serveur refuse
+    }
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('recent'); // recent, name, cost, time
 
@@ -33,16 +56,7 @@ const Recipes = () => {
     });
 
   // Calculer le coût total d'une recette
-  const calculateRecipeCost = (recipe) => {
-    if (!recipe.ingredients) return 0;
-    return recipe.ingredients.reduce((total, ingredient) => {
-      if (ingredient.packagePrice && ingredient.packageQuantity && ingredient.quantity) {
-        const pricePerUnit = ingredient.packagePrice / ingredient.packageQuantity;
-        return total + (pricePerUnit * ingredient.quantity);
-      }
-      return total;
-    }, 0);
-  };
+  const calculateRecipeCost = (recipe) => recipeCost(recipe);
 
   // Calculer le temps total d'une recette
   const calculateRecipeTime = (recipe) => {
@@ -50,22 +64,7 @@ const Recipes = () => {
   };
 
   // Calculer les calories totales d'une recette
-  const calculateRecipeCalories = (recipe) => {
-    if (!recipe.ingredients) return 0;
-    return recipe.ingredients.reduce((total, ingredient) => {
-      if (!ingredient.calories || !ingredient.caloriesQuantity || !ingredient.quantity) return total;
-      
-      let ratio = ingredient.quantity / ingredient.caloriesQuantity;
-      
-      // Ajustement pour les unités courantes
-      if (ingredient.unit === 'kg' && ingredient.caloriesUnit === 'g') ratio *= 1000;
-      if (ingredient.unit === 'g' && ingredient.caloriesUnit === 'kg') ratio /= 1000;
-      if (ingredient.unit === 'l' && ingredient.caloriesUnit === 'ml') ratio *= 1000;
-      if (ingredient.unit === 'ml' && ingredient.caloriesUnit === 'l') ratio /= 1000;
-      
-      return total + Math.round(ingredient.calories * ratio);
-    }, 0);
-  };
+  const calculateRecipeCalories = (recipe) => recipeCalories(recipe);
 
   // Composant pour afficher une carte de recette
   const RecipeCard = ({ recipe }) => {
@@ -136,8 +135,18 @@ const Recipes = () => {
             >
               Voir détails
             </Link>
-            <button className="px-3 py-2 border border-light-gray-300 dark:border-gray-600 text-light-gray-700 dark:text-gray-300 rounded-md text-sm hover:bg-light-gray-50 dark:hover:bg-gray-700 transition-colors">
-              ⭐
+            <button
+              type="button"
+              onClick={() => handleStar(recipe)}
+              aria-pressed={isSaved(recipe.id)}
+              aria-label={isSaved(recipe.id) ? 'Retirer des sauvegardées' : 'Sauvegarder'}
+              className={`px-3 py-2 border rounded-md text-sm transition-colors ${
+                isSaved(recipe.id)
+                  ? 'border-yellow-300 bg-yellow-50 text-yellow-600 dark:border-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300'
+                  : 'border-light-gray-300 dark:border-gray-600 text-light-gray-500 dark:text-gray-400 hover:bg-light-gray-50 dark:hover:bg-gray-700'
+              }`}
+            >
+              {isSaved(recipe.id) ? '★' : '☆'}
             </button>
           </div>
         </div>
@@ -154,10 +163,10 @@ const Recipes = () => {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h1 className="text-3xl font-bold text-light-gray-900 dark:text-white">
-                Mes Recettes
+                Recettes
               </h1>
               <p className="text-light-gray-600 dark:text-gray-300 mt-2">
-                Gérez vos recettes créées et sauvegardées
+                Vos recettes, celles que vous avez sauvegardées et les recettes publiques
               </p>
             </div>
             
@@ -213,27 +222,21 @@ const Recipes = () => {
             
             {/* Deuxième ligne : Onglets */}
             <div className="flex justify-center sm:justify-start">
-              <div className="flex bg-light-gray-100 dark:bg-gray-700 rounded-lg p-1">
-                <button
-                  onClick={() => setActiveTab('mes-recettes')}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                    activeTab === 'mes-recettes'
-                      ? 'bg-white dark:bg-gray-600 text-light-blue-600 dark:text-light-blue-400 shadow-sm'
-                      : 'text-light-gray-600 dark:text-gray-300 hover:text-light-gray-900 dark:hover:text-white'
-                  }`}
-                >
-                  Mes recettes ({recipes.length})
-                </button>
-                <button
-                  onClick={() => setActiveTab('sauvegardees')}
-                  className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                    activeTab === 'sauvegardees'
-                      ? 'bg-white dark:bg-gray-600 text-light-blue-600 dark:text-light-blue-400 shadow-sm'
-                      : 'text-light-gray-600 dark:text-gray-300 hover:text-light-gray-900 dark:hover:text-white'
-                  }`}
-                >
-                  Sauvegardées (0)
-                </button>
+              <div className="flex bg-light-gray-100 dark:bg-gray-700 rounded-lg p-1 overflow-x-auto">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`px-3 sm:px-4 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+                      activeTab === tab.key
+                        ? 'bg-white dark:bg-gray-600 text-light-blue-600 dark:text-light-blue-400 shadow-sm'
+                        : 'text-light-gray-600 dark:text-gray-300 hover:text-light-gray-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label} ({tab.list.length})
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -241,7 +244,7 @@ const Recipes = () => {
 
         {/* Contenu principal */}
         <div className="mb-8">
-          {activeTab === 'mes-recettes' && (
+          {(
             <div>
               {filteredAndSortedRecipes.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
@@ -252,12 +255,20 @@ const Recipes = () => {
               ) : recipes.length === 0 ? (
                 // Aucune recette créée
                 <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-12 text-center transition-colors">
-                  <div className="text-6xl mb-4">👨‍🍳</div>
+                  <div className="text-6xl mb-4">{activeTab === 'sauvegardees' ? '⭐' : '👨‍🍳'}</div>
                   <h3 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-2">
-                    Aucune recette créée
+                    {activeTab === 'sauvegardees'
+                      ? 'Aucune recette sauvegardée'
+                      : activeTab === 'publiques'
+                        ? 'Aucune recette publique pour le moment'
+                        : 'Aucune recette créée'}
                   </h3>
                   <p className="text-light-gray-600 dark:text-gray-300 mb-6 max-w-md mx-auto">
-                    Commencez par créer votre première recette pour la voir apparaître ici.
+                    {activeTab === 'sauvegardees'
+                      ? 'Touchez l’étoile d’une recette pour la retrouver ici.'
+                      : user
+                        ? 'Commencez par créer votre première recette pour la voir apparaître ici.'
+                        : 'Connectez-vous pour créer vos recettes et les garder.'}
                   </p>
                   <Link
                     to="/ajouter-recette"
@@ -290,17 +301,6 @@ const Recipes = () => {
             </div>
           )}
 
-          {activeTab === 'sauvegardees' && (
-            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-12 text-center transition-colors">
-              <div className="text-6xl mb-4">⭐</div>
-              <h3 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-2">
-                Fonctionnalité à venir
-              </h3>
-              <p className="text-light-gray-600 dark:text-gray-300">
-                La sauvegarde de recettes externes sera bientôt disponible.
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Statistiques */}
@@ -315,7 +315,7 @@ const Recipes = () => {
                   {recipes.length}
                 </div>
                 <div className="text-sm text-light-gray-600 dark:text-gray-300">
-                  Recettes créées
+                  Recettes affichées
                 </div>
               </div>
               <div className="text-center">

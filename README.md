@@ -12,10 +12,24 @@ L'interface est disponible en 4 variantes (français et anglais, Canada et Franc
 
 ## Fonctionnalités
 
-- **Recettes** publiques ou privées, avec ingrédients, étapes, temps de préparation et de cuisson.
-- **Coût par recette et par portion**, calculé au prorata du prix des paquets ; **calories** par recette.
-- **Planning hebdomadaire** (déjeuner, dîner, souper) enregistré sur le compte, avec totaux par jour.
-- **Liste de courses** générée depuis le planning : ingrédients regroupés, coût estimé.
+- **Recettes** publiques ou privées, avec ingrédients, étapes, temps de préparation et de cuisson ;
+  modification et suppression par leur auteur, **recettes sauvegardées** (favoris) et onglet des
+  recettes publiques.
+- **Portions ajustables** : sur la fiche d'une recette, les quantités et le coût suivent le nombre de portions.
+- **Coût par recette et par portion**, calculé au prorata du prix des paquets, avec conversion d'unités
+  (g ↔ kg, ml ↔ l, cuillères, tasses) ; **calories** par recette. Sans prix saisi sur la recette, le prix du
+  catalogue d'ingrédients est utilisé.
+- **Planning hebdomadaire** (matin, midi, soir) enregistré sur le compte, avec les portions de chaque
+  repas et les totaux par jour ; ajout au planning depuis la fiche d'une recette ; affichage adapté au téléphone.
+- **Réutiliser une semaine** : recopier les repas d'une semaine passée (1 à 4 semaines en arrière).
+- **Liste de courses** générée depuis le planning : ingrédients regroupés par rayon, quantités selon les portions,
+  coût estimé ; les cases cochées restent cochées quand on regénère la liste.
+- **Garde-manger** : ce qu'on a déjà (« j'en ai toujours » ou une quantité) est retiré de la liste de courses.
+- **Liste partagée** : un lien à envoyer (texto, courriel) pour lire et cocher la liste à plusieurs, sans compte ;
+  le lien se révoque d'un bouton.
+- **Importer une recette depuis un lien** : les données schema.org de la page pré-remplissent le formulaire,
+  ingrédients reliés au catalogue.
+- **Icône sur l'écran d'accueil** du téléphone (iPhone et Android), ouverture en plein écran.
 - **Catalogue d'ingrédients** avec prix par enseigne (données indicatives).
 - **4 langues / 2 pays** : fr-CA, en-CA, fr-FR, en-FR, prix affichés dans la devise du pays.
 - **Thème clair / sombre.**
@@ -26,7 +40,7 @@ L'interface est disponible en 4 variantes (français et anglais, Canada et Franc
 |---|---|
 | Front-end | **React 18**, React Router, **Vite**, Tailwind CSS |
 | API | **Node.js + Express** (API REST), validation avec **express-validator** |
-| Données | **PostgreSQL** + **Prisma** (14 tables, migrations versionnées) |
+| Données | **PostgreSQL** + **Prisma** (15 tables, migrations versionnées) |
 | Sécurité | Mots de passe **bcrypt**, session **JWT en cookie httpOnly**, Helmet, limitation de débit |
 | Tests | **Vitest + Supertest** sur une vraie base PostgreSQL de test |
 | Déploiement | **Vercel** (front statique + API en fonction serverless) et **Neon** (PostgreSQL) |
@@ -62,6 +76,11 @@ Ce projet est né d'un prototype dont la connexion était simulée côté naviga
   existe ou non.
 - **Entrées contrôlées** : validation de chaque route, tri limité à une liste de champs autorisés,
   pagination plafonnée, limitation de débit renforcée sur la connexion.
+- **Import par lien protégé contre la SSRF** : le serveur n'ouvre que des adresses http(s) publiques
+  (chaque IP résolue est vérifiée et la connexion se fait sur cette IP), redirections revérifiées,
+  délai, taille et type de contenu limités.
+- **Lien de partage** : jeton aléatoire de 192 bits, révocable ; la page partagée ne montre rien du propriétaire
+  et ne permet que de cocher des articles de cette liste.
 - **Secrets hors du code** : clé de session et base de données en variables d'environnement ;
   l'API refuse de démarrer sans clé de session suffisamment longue.
 
@@ -92,13 +111,16 @@ npm test
 ```
 
 Ils couvrent l'inscription et la connexion, la confidentialité des recettes privées, l'interdiction de
-modifier la recette d'un autre, l'isolation des plannings entre utilisateurs et la génération de la liste
-de courses.
+modifier la recette d'un autre, les recettes sauvegardées, l'isolation des plannings entre utilisateurs,
+les portions par repas et la génération de la liste de courses.
+
+### Mise en ligne
+
+Sur Vercel, le script `vercel-build` applique les migrations Prisma **seulement en production**, puis
+construit le front. Les versions d'essai (preview) partagent la même base : elles ne la modifient pas.
 
 ## Pistes d'amélioration
 
-- Interface de la liste de courses (l'API existe et est testée).
-- Conversion d'unités (g ↔ kg, ml ↔ l) pour comparer des paquets de formats différents.
 - Code TypeScript et tests du front.
 
 ---

@@ -92,10 +92,10 @@ const Home = () => {
                 </svg>
               </div>
               <h3 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-3">
-                Génération par IA (bientôt)
+                Liste de courses automatique
               </h3>
               <p className="text-light-gray-600 dark:text-gray-300">
-                Prochainement : génération automatique de recettes personnalisées par intelligence artificielle.
+                La liste de la semaine se fait toute seule à partir du planning, selon les portions prévues.
               </p>
             </div>
           </div>

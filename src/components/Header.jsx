@@ -21,7 +21,8 @@ const Header = () => {
     { name: t('navigation.recipes') || 'Recettes', href: '/recettes' },
     { name: t('navigation.ingredients') || 'Ingrédients', href: '/ingredients' },
     ...(isAuthenticated ? [
-      { name: t('navigation.planning') || 'Planification', href: '/planification' }
+      { name: t('navigation.planning') || 'Planification', href: '/planification' },
+      { name: 'Garde-manger', href: '/garde-manger' }
     ] : [])
   ];
 

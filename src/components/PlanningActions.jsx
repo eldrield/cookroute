@@ -1,21 +1,23 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { shoppingService, dateOfDay } from '../services/planningService';
+import { pantryService } from '../services/pantryService';
+import ShoppingItems from './ShoppingItems';
 
-const MEALS = [
-  { key: 'matin', label: 'Déjeuner' },
-  { key: 'midi', label: 'Dîner' },
-  { key: 'soir', label: 'Souper' },
+const DEFAULT_MEALS = [
+  { key: 'matin', label: 'Matin' },
+  { key: 'midi', label: 'Midi' },
+  { key: 'soir', label: 'Soir' },
 ];
 
 /**
  * Actions sous le planning : liste de courses, coût total de la semaine, export CSV.
- * `days` : [{ key, label }] · `weeklyPlan` : { lundi: { matin: 'Recette', … }, … }
- * `getRecipeDetails(nom)` : { cost, time, calories }
+ * `days` : [{ key, label }] · `weeklyPlan` : { lundi: { matin: { recipeId, name, servings } | null, … }, … }
+ * `getRecipeDetails(repas)` : { cost, time, calories } selon les portions prévues
  */
-const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
+const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, getRecipeDetails }) => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const { formatPrice } = useI18n();
@@ -24,13 +26,15 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [shareUrl, setShareUrl] = useState(null);
+  const [shareNote, setShareNote] = useState(null);
 
   // Tous les repas planifiés de la semaine, à plat
   const plannedMeals = days.flatMap(({ key, label }) =>
-    MEALS.filter((m) => weeklyPlan[key]?.[m.key]).map((m) => {
-      const recipe = weeklyPlan[key][m.key];
-      const details = getRecipeDetails(recipe) ?? { cost: '0', calories: 0, time: 0 };
-      return { dayKey: key, dayLabel: label, meal: m.label, recipe, ...details, cost: Number(details.cost) };
+    meals.filter((m) => weeklyPlan[key]?.[m.key]).map((m) => {
+      const slot = weeklyPlan[key][m.key];
+      const details = getRecipeDetails(slot) ?? { cost: 0, calories: 0, time: 0 };
+      return { dayKey: key, dayLabel: label, meal: m.label, recipe: slot.name, servings: slot.servings, ...details, cost: Number(details.cost) };
     }),
   );
   const hasMeals = plannedMeals.length > 0;
@@ -51,7 +55,9 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
     setLoading(true);
     setError(null);
     try {
-      setList(await shoppingService.generateForWeek(mondayISO));
+      const generated = await shoppingService.generateForWeek(mondayISO);
+      setList(generated);
+      setShareUrl(generated.shareToken ? `${window.location.origin}/liste/${generated.shareToken}` : null);
     } catch (err) {
       setError(err.message);
       setList(null);
@@ -71,21 +77,59 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
     }
   };
 
+  // « J'en ai toujours » : l'ingrédient va au garde-manger et la liste est refaite sans lui
+  const alreadyHave = async (item) => {
+    try {
+      await pantryService.set(item.ingredientId);
+      setList(await shoppingService.generateForWeek(mondayISO));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Partager : la feuille de partage de l'iPhone (Messages, etc.), sinon le lien est copié
+  const share = async () => {
+    setShareNote(null);
+    try {
+      const url = shareUrl ?? (await shoppingService.share(list.id));
+      setShareUrl(url);
+      if (navigator.share) {
+        await navigator.share({ title: list.name, text: 'Notre liste de courses CookRoute', url }).catch(() => {});
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setShareNote('Lien copié.');
+      }
+    } catch (err) {
+      setShareNote(err.message);
+    }
+  };
+
+  const stopSharing = async () => {
+    try {
+      await shoppingService.unshare(list.id);
+      setShareUrl(null);
+      setShareNote('Partage arrêté : l’ancien lien ne marche plus.');
+    } catch (err) {
+      setShareNote(err.message);
+    }
+  };
+
   const exportCsv = () => {
     const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = [
-      ['Jour', 'Date', 'Repas', 'Recette', 'Coût estimé', 'Calories', 'Temps (min)'],
+      ['Jour', 'Date', 'Repas', 'Recette', 'Portions', 'Coût estimé', 'Calories', 'Temps (min)'],
       ...plannedMeals.map((m) => [
         m.dayLabel,
         dateOfDay(mondayISO, m.dayKey),
         m.meal,
         m.recipe,
+        m.servings,
         m.cost.toFixed(2).replace('.', ','),
         m.calories,
         m.time,
       ]),
       [],
-      ['Total', '', '', '', totals.cost.toFixed(2).replace('.', ','), totals.calories, ''],
+      ['Total', '', '', '', '', totals.cost.toFixed(2).replace('.', ','), totals.calories, ''],
     ];
     // Point-virgule + BOM UTF-8 : s'ouvre correctement dans Excel en français
     const csv = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
@@ -162,7 +206,7 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
             </div>
           </dl>
           <p className="mt-3 text-xs text-light-gray-500 dark:text-gray-400">
-            Coût des recettes entières, calculé au prorata du prix des paquets d'ingrédients.
+            Coût selon les portions prévues à chaque repas, au prorata du prix des paquets d'ingrédients.
           </p>
         </div>
       )}
@@ -182,33 +226,58 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
           {error && <p className="text-sm text-red-600">Impossible de générer la liste : {error}</p>}
 
           {!loading && !error && items.length > 0 && (
-            <ul className="divide-y divide-light-gray-100 dark:divide-gray-700">
-              {[...items]
-                .sort((a, b) => a.ingredient.name.localeCompare(b.ingredient.name, 'fr'))
-                .map((item) => (
-                  <li key={item.id} className="flex items-center gap-3 py-2">
-                    <input
-                      id={`item-${item.id}`}
-                      type="checkbox"
-                      checked={item.isPurchased}
-                      onChange={() => togglePurchased(item)}
-                      className="h-4 w-4 accent-light-blue-600"
-                    />
-                    <label
-                      htmlFor={`item-${item.id}`}
-                      className={`flex-1 text-sm ${item.isPurchased ? 'line-through text-light-gray-400' : 'text-light-gray-800 dark:text-gray-200'}`}
-                    >
-                      {item.ingredient.name}
-                      <span className="ml-2 text-light-gray-500 dark:text-gray-400">
-                        {Number(item.quantity.toFixed(2)).toLocaleString('fr-CA')} {item.unit}
-                      </span>
-                    </label>
-                    {item.estimatedPrice != null && (
-                      <span className="text-sm text-light-gray-600 dark:text-gray-300">{formatPrice(item.estimatedPrice)}</span>
-                    )}
-                  </li>
-                ))}
-            </ul>
+            <ShoppingItems
+              items={items}
+              onToggle={togglePurchased}
+              extra={(item) => (
+                <button
+                  type="button"
+                  onClick={() => alreadyHave(item)}
+                  title="J'en ai toujours : l'ajouter au garde-manger"
+                  className="text-xs text-light-gray-500 dark:text-gray-400 px-2 py-1 rounded hover:bg-light-gray-100 dark:hover:bg-gray-700"
+                >
+                  🏠 J'en ai
+                </button>
+              )}
+            />
+          )}
+
+          {!loading && !error && list && (
+            <div className="mt-4 pt-3 border-t border-light-gray-100 dark:border-gray-700 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={share}
+                  className="rounded-md bg-light-blue-600 text-white px-3 py-1.5 font-medium hover:bg-light-blue-700"
+                >
+                  🔗 Partager la liste
+                </button>
+                {shareUrl && (
+                  <button type="button" onClick={stopSharing} className="text-red-600 dark:text-red-400 px-2 py-1.5">
+                    Arrêter le partage
+                  </button>
+                )}
+              </div>
+              {shareUrl && (
+                <p className="mt-2 text-xs text-light-gray-500 dark:text-gray-400 break-all">
+                  Qui a ce lien voit la liste et coche les articles, sans compte : {shareUrl}
+                </p>
+              )}
+              {shareNote && <p className="mt-1 text-xs text-light-gray-600 dark:text-gray-300">{shareNote}</p>}
+            </div>
+          )}
+
+          {!loading && !error && list?.fromPantry?.length > 0 && (
+            <p className="mt-3 text-xs text-light-gray-500 dark:text-gray-400">
+              Déjà au{' '}
+              <Link to="/garde-manger" className="underline">
+                garde-manger
+              </Link>{' '}
+              : {list.fromPantry.map((c) => (c.always ? c.name : `${c.name} (${Number(c.quantity).toLocaleString('fr-CA')} ${c.unit})`)).join(', ')}.
+            </p>
+          )}
+          {!loading && !error && list && items.length === 0 && (
+            <p className="text-sm text-light-gray-500 dark:text-gray-400">Vous avez déjà tout ce qu'il faut cette semaine.</p>
           )}
         </div>
       )}

@@ -56,6 +56,8 @@ model User {
   recipes       Recipe[]
   mealPlannings MealPlanning[]
   shoppingLists ShoppingList[]
+  savedRecipes  SavedRecipe[]
+  pantryItems   PantryItem[]
 
   @@map("users")
 }
@@ -82,8 +84,38 @@ model Recipe {
   ingredients   RecipeIngredient[]
   steps         RecipeStep[]
   mealPlannings MealPlanning[]
+  savedBy       SavedRecipe[]
 
   @@map("recipes")
+}
+
+// Recettes mises de côté (favoris) par un utilisateur, les siennes ou celles d'autres (publiques)
+model SavedRecipe {
+  userId    String   @map("user_id")
+  recipeId  Int      @map("recipe_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, recipeId])
+  @@map("saved_recipes")
+}
+
+// Garde-manger : ce que l'utilisateur a déjà chez lui, retiré de ses listes de courses.
+// Sans quantité, l'ingrédient est considéré comme toujours disponible (sel, huile…).
+model PantryItem {
+  userId       String   @map("user_id")
+  ingredientId Int      @map("ingredient_id")
+  quantity     Float?
+  unit         String?  @db.VarChar(50)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@id([userId, ingredientId])
+  @@map("pantry_items")
 }
 
 // Table des ingrédients de base
@@ -109,6 +141,7 @@ model Ingredient {
   // Relations
   recipeIngredients RecipeIngredient[]
   shoppingListItems ShoppingListItem[]
+  pantryItems      PantryItem[]
   prices           IngredientPrice[]
   translations     IngredientTranslation[]
 
@@ -243,6 +276,7 @@ model MealPlanning {
   mealType MealType @map("meal_type")
   recipeId Int?     @map("recipe_id")
   userId   String?  @map("user_id") // Planification par utilisateur
+  servings Int?     // Portions à préparer pour ce repas (vide = portions de la recette)
 
   // Relations
   recipe Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
@@ -259,6 +293,8 @@ model ShoppingList {
   userId      String?  @map("user_id") // Liste par utilisateur
   createdAt   DateTime @default(now()) @map("created_at")
   isCompleted Boolean  @default(false) @map("is_completed")
+  // Lien de partage (jeton aléatoire) : qui a le lien voit la liste et coche les articles, sans compte
+  shareToken  String?  @unique @map("share_token") @db.VarChar(64)
 
   // Relations
   user  User?              @relation(fields: [userId], references: [id], onDelete: SetNull)

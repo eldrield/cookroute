@@ -60,11 +60,18 @@ router.put(
     param('date').isISO8601().withMessage('Date invalide'),
     param('mealType').isIn(MEAL_TYPES).withMessage('Type de repas invalide'),
     body('recipeId').isInt({ min: 1 }).withMessage('ID de recette invalide').toInt(),
+    body('servings')
+      .optional({ values: 'null' })
+      .isInt({ min: 1, max: 50 })
+      .withMessage('Le nombre de portions doit être entre 1 et 50')
+      .toInt(),
   ],
   handleValidationErrors,
   async (req, res, next) => {
     try {
       const { recipeId } = req.body;
+      // Portions : absent = on garde celles déjà choisies, null = celles de la recette
+      const servings = 'servings' in req.body ? req.body.servings ?? null : undefined;
       // On ne peut planifier qu'une recette visible : publique ou à soi
       const recipe = await prisma.recipe.findFirst({
         where: { id: recipeId, OR: [{ isPublic: true }, { userId: req.user.id }] },
@@ -73,11 +80,76 @@ router.put(
 
       const meal = await prisma.mealPlanning.upsert({
         where: slotKey(req),
-        update: { recipeId },
-        create: { date: toDate(req.params.date), mealType: req.params.mealType, userId: req.user.id, recipeId },
+        update: { recipeId, ...(servings !== undefined && { servings }) },
+        create: {
+          date: toDate(req.params.date),
+          mealType: req.params.mealType,
+          userId: req.user.id,
+          recipeId,
+          servings: servings ?? null,
+        },
         include: { recipe: recipeSummary },
       });
       res.json({ message: 'Repas planifié', meal });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// POST /api/planning/copy — recopie une semaine dans une autre (recettes et portions)
+// Par défaut, les repas déjà prévus dans la semaine d'arrivée sont gardés ; replace: true les remplace.
+router.post(
+  '/copy',
+  [
+    body('from').isISO8601().withMessage('Semaine de départ invalide'),
+    body('to').isISO8601().withMessage('Semaine d’arrivée invalide'),
+    body('replace').optional().isBoolean().toBoolean(),
+  ],
+  handleValidationErrors,
+  async (req, res, next) => {
+    try {
+      const from = getWeekDates(req.body.from);
+      const to = getWeekDates(req.body.to);
+      if (from[0] === to[0]) return res.status(400).json({ error: 'Choisissez une autre semaine que celle affichée' });
+
+      const [source, existing] = await Promise.all([
+        prisma.mealPlanning.findMany({
+          where: {
+            userId: req.user.id,
+            date: { gte: toDate(from[0]), lte: toDate(from[6]) },
+            // Seulement les recettes encore visibles : publiques ou à soi
+            recipe: { OR: [{ isPublic: true }, { userId: req.user.id }] },
+          },
+        }),
+        prisma.mealPlanning.findMany({
+          where: { userId: req.user.id, date: { gte: toDate(to[0]), lte: toDate(to[6]) }, recipeId: { not: null } },
+          select: { date: true, mealType: true },
+        }),
+      ]);
+      if (source.length === 0) return res.status(400).json({ error: 'Aucun repas planifié cette semaine-là' });
+
+      const taken = new Set(existing.map((m) => `${m.date.toISOString().slice(0, 10)}|${m.mealType}`));
+      let copied = 0;
+      let skipped = 0;
+      await prisma.$transaction(
+        source.flatMap((meal) => {
+          const date = to[from.indexOf(meal.date.toISOString().slice(0, 10))];
+          if (!req.body.replace && taken.has(`${date}|${meal.mealType}`)) {
+            skipped += 1;
+            return [];
+          }
+          copied += 1;
+          return [
+            prisma.mealPlanning.upsert({
+              where: { date_mealType_userId: { date: toDate(date), mealType: meal.mealType, userId: req.user.id } },
+              update: { recipeId: meal.recipeId, servings: meal.servings },
+              create: { date: toDate(date), mealType: meal.mealType, userId: req.user.id, recipeId: meal.recipeId, servings: meal.servings },
+            }),
+          ];
+        }),
+      );
+      res.json({ copied, skipped });
     } catch (err) {
       next(err);
     }

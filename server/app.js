@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { prisma } from './lib/prisma.js';
 import logger from './lib/logger.js';
 import { loadUser } from './middleware/auth.js';
+import { IS_PROD } from './lib/env.js';
 
 import authRoutes from './routes/auth.js';
 import usersRoutes from './routes/users.js';
@@ -15,6 +16,8 @@ import countriesRoutes from './routes/countries.js';
 import languagesRoutes from './routes/languages.js';
 import planningRoutes from './routes/planning.js';
 import shoppingRoutes from './routes/shopping.js';
+import pantryRoutes from './routes/pantry.js';
+import sharedRoutes from './routes/shared.js';
 
 const app = express();
 
@@ -32,7 +35,7 @@ app.use(
   '/api',
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: process.env.NODE_ENV === 'production' ? 300 : 10000,
+    limit: IS_PROD ? 300 : 10000,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Trop de requêtes, réessayez plus tard.' },
@@ -59,6 +62,8 @@ app.use('/api/countries', countriesRoutes);
 app.use('/api/languages', languagesRoutes);
 app.use('/api/planning', planningRoutes);
 app.use('/api/shopping', shoppingRoutes);
+app.use('/api/pantry', pantryRoutes);
+app.use('/api/shared', sharedRoutes);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Route non trouvée', path: req.originalUrl });
@@ -69,7 +74,7 @@ app.use('/api', (req, res) => {
 app.use((err, req, res, _next) => {
   logger.error('Erreur serveur', { message: err.message, path: req.path, method: req.method });
   res.status(err.status || 500).json({
-    error: process.env.NODE_ENV === 'production' ? 'Erreur interne du serveur' : err.message,
+    error: IS_PROD ? 'Erreur interne du serveur' : err.message,
   });
 });
 

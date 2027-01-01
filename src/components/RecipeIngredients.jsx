@@ -18,8 +18,9 @@ const RecipeIngredients = ({ ingredients = [], onIngredientsChange }) => {
     const newIngredient = {
       ingredientId: ingredient.id,
       name: ingredient.name,
-      quantity: 1,
-      unit: 'pièce', // Unité par défaut, l'utilisateur peut la changer
+      // Par défaut, l'unité du prix catalogue : le coût se calcule sans rien changer
+      quantity: ['g', 'ml'].includes(ingredient.baseUnit) ? 100 : 1,
+      unit: ingredient.baseUnit && units.includes(ingredient.baseUnit) ? ingredient.baseUnit : 'pièce',
       category: ingredient.category
     };
 

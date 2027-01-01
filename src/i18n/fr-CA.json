@@ -163,7 +163,8 @@
   "footer": {
     "contact": "Nous contacter",
     "legal": "Mentions légales",
-    "copyright": " CookRoute. Tous droits réservés."
+    "copyright": " CookRoute. Tous droits réservés.",
+    "rights": "Tous droits réservés."
   },
   "stores": {
     "selectStores": "Sélectionner magasins",

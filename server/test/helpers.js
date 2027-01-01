@@ -5,7 +5,7 @@ import { prisma } from '../lib/prisma.js';
 /** Vide toutes les tables entre deux tests. */
 export async function resetDb() {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE shopping_list_items, shopping_lists, meal_planning, recipe_steps, recipe_ingredients, recipes, ingredient_prices, ingredient_translations, ingredients, users RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE pantry_items, saved_recipes, shopping_list_items, shopping_lists, meal_planning, recipe_steps, recipe_ingredients, recipes, ingredient_prices, ingredient_translations, ingredients, users RESTART IDENTITY CASCADE',
   );
 }
 
