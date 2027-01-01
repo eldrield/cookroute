@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { shoppingService, dateOfDay } from '../services/planningService';
+import { pantryService } from '../services/pantryService';
 
 const DEFAULT_MEALS = [
   { key: 'matin', label: 'Matin' },
@@ -68,6 +69,16 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
       await shoppingService.setPurchased(list.id, item.id, next);
     } catch {
       setList((l) => ({ ...l, items: l.items.map((i) => (i.id === item.id ? { ...i, isPurchased: !next } : i)) }));
+    }
+  };
+
+  // « J'en ai toujours » : l'ingrédient va au garde-manger et la liste est refaite sans lui
+  const alreadyHave = async (item) => {
+    try {
+      await pantryService.set(item.ingredientId);
+      setList(await shoppingService.generateForWeek(mondayISO));
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -207,9 +218,30 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
                     {item.estimatedPrice != null && (
                       <span className="text-sm text-light-gray-600 dark:text-gray-300">{formatPrice(item.estimatedPrice)}</span>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => alreadyHave(item)}
+                      title="J'en ai toujours : l'ajouter au garde-manger"
+                      className="text-xs text-light-gray-500 dark:text-gray-400 px-2 py-1 rounded hover:bg-light-gray-100 dark:hover:bg-gray-700"
+                    >
+                      🏠 J'en ai
+                    </button>
                   </li>
                 ))}
             </ul>
+          )}
+
+          {!loading && !error && list?.fromPantry?.length > 0 && (
+            <p className="mt-3 text-xs text-light-gray-500 dark:text-gray-400">
+              Déjà au{' '}
+              <Link to="/garde-manger" className="underline">
+                garde-manger
+              </Link>{' '}
+              : {list.fromPantry.map((c) => (c.always ? c.name : `${c.name} (${Number(c.quantity).toLocaleString('fr-CA')} ${c.unit})`)).join(', ')}.
+            </p>
+          )}
+          {!loading && !error && list && items.length === 0 && (
+            <p className="text-sm text-light-gray-500 dark:text-gray-400">Vous avez déjà tout ce qu'il faut cette semaine.</p>
           )}
         </div>
       )}

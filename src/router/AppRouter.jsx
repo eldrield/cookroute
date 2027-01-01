@@ -13,6 +13,7 @@ import Register from '../pages/Register';
 import Settings from '../pages/Settings';
 import Legal from '../pages/Legal';
 import Contact from '../pages/Contact';
+import Pantry from '../pages/Pantry';
 
 const AppRouter = () => {
   return (
@@ -26,6 +27,7 @@ const AppRouter = () => {
         <Route path="planification" element={<Planning />} />
         <Route path="ajouter-recette" element={<AddRecipe />} />
         <Route path="ingredients" element={<Ingredients />} />
+        <Route path="garde-manger" element={<Pantry />} />
         <Route path="ajouter-ingredient" element={<AddIngredient />} />
         <Route path="parametres" element={<Settings />} />
         <Route path="connexion" element={<Login />} />

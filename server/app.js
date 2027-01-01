@@ -16,6 +16,7 @@ import countriesRoutes from './routes/countries.js';
 import languagesRoutes from './routes/languages.js';
 import planningRoutes from './routes/planning.js';
 import shoppingRoutes from './routes/shopping.js';
+import pantryRoutes from './routes/pantry.js';
 
 const app = express();
 
@@ -60,6 +61,7 @@ app.use('/api/countries', countriesRoutes);
 app.use('/api/languages', languagesRoutes);
 app.use('/api/planning', planningRoutes);
 app.use('/api/shopping', shoppingRoutes);
+app.use('/api/pantry', pantryRoutes);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Route non trouvée', path: req.originalUrl });

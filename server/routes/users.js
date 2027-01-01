@@ -77,7 +77,7 @@ router.put(
 // GET /api/users/me/export — copie de toutes les données du compte (droit d'accès et de portabilité, Loi 25)
 router.get('/me/export', async (req, res, next) => {
   try {
-    const [user, recipes, mealPlannings, shoppingLists, saved] = await Promise.all([
+    const [user, recipes, mealPlannings, shoppingLists, saved, pantry] = await Promise.all([
       prisma.user.findUnique({ where: { id: req.user.id }, include: withRelations }),
       prisma.recipe.findMany({
         where: { userId: req.user.id },
@@ -89,6 +89,7 @@ router.get('/me/export', async (req, res, next) => {
         include: { items: { include: { ingredient: { select: { name: true } } } } },
       }),
       prisma.savedRecipe.findMany({ where: { userId: req.user.id }, include: { recipe: { select: { name: true } } } }),
+      prisma.pantryItem.findMany({ where: { userId: req.user.id }, include: { ingredient: { select: { name: true } } } }),
     ]);
     res.setHeader('Content-Disposition', 'attachment; filename="cookroute-mes-donnees.json"');
     res.json({
@@ -98,6 +99,7 @@ router.get('/me/export', async (req, res, next) => {
       planification: mealPlannings,
       listesEpicerie: shoppingLists,
       recettesSauvegardees: saved.map((r) => ({ recette: r.recipe.name, le: r.createdAt })),
+      gardeManger: pantry.map((p) => ({ ingredient: p.ingredient.name, quantite: p.quantity, unite: p.unit })),
     });
   } catch (err) {
     next(err);

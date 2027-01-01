@@ -69,7 +69,8 @@ export const shoppingService = {
       method: 'POST',
       body: JSON.stringify({ week: mondayISO }),
     });
-    return data.list;
+    // fromPantry : ce qui a été retiré de la liste parce qu'il est déjà au garde-manger
+    return { ...data.list, fromPantry: data.fromPantry ?? [] };
   },
 
   setPurchased(listId, itemId, isPurchased) {

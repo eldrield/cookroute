@@ -57,6 +57,7 @@ model User {
   mealPlannings MealPlanning[]
   shoppingLists ShoppingList[]
   savedRecipes  SavedRecipe[]
+  pantryItems   PantryItem[]
 
   @@map("users")
 }
@@ -101,6 +102,22 @@ model SavedRecipe {
   @@map("saved_recipes")
 }
 
+// Garde-manger : ce que l'utilisateur a déjà chez lui, retiré de ses listes de courses.
+// Sans quantité, l'ingrédient est considéré comme toujours disponible (sel, huile…).
+model PantryItem {
+  userId       String   @map("user_id")
+  ingredientId Int      @map("ingredient_id")
+  quantity     Float?
+  unit         String?  @db.VarChar(50)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@id([userId, ingredientId])
+  @@map("pantry_items")
+}
+
 // Table des ingrédients de base
 model Ingredient {
   id               Int      @id @default(autoincrement())
@@ -124,6 +141,7 @@ model Ingredient {
   // Relations
   recipeIngredients RecipeIngredient[]
   shoppingListItems ShoppingListItem[]
+  pantryItems      PantryItem[]
   prices           IngredientPrice[]
   translations     IngredientTranslation[]
 

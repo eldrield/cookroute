@@ -55,6 +55,48 @@ export function aggregateIngredients(recipes) {
   }));
 }
 
+/**
+ * Retire du besoin ce que l'utilisateur a déjà dans son garde-manger.
+ * - Sans quantité : l'ingrédient est toujours disponible, la ligne disparaît.
+ * - Avec quantité : elle est déduite (unités converties), le coût estimé baisse au prorata.
+ *   Si les unités ne se convertissent pas (ex. pièces contre grammes), la ligne reste telle quelle.
+ * Renvoie { lines, covered } : covered liste ce qui a été pris dans le garde-manger.
+ */
+export function applyPantry(lines, pantryItems) {
+  const stock = new Map(pantryItems.map((p) => [p.ingredientId, { ...p }]));
+  const covered = [];
+  const kept = [];
+  for (const line of lines) {
+    const p = stock.get(line.ingredientId);
+    if (!p) {
+      kept.push(line);
+      continue;
+    }
+    if (p.quantity == null) {
+      covered.push({ ingredientId: line.ingredientId, quantity: line.quantity, unit: line.unit, always: true });
+      continue;
+    }
+    const have = convertQuantity(p.quantity, p.unit, line.unit);
+    if (have === null || have <= 0) {
+      kept.push(line);
+      continue;
+    }
+    const used = Math.min(have, line.quantity);
+    // Ce qui reste du garde-manger peut servir à une autre ligne du même ingrédient
+    p.quantity -= convertQuantity(used, line.unit, p.unit);
+    covered.push({ ingredientId: line.ingredientId, quantity: Math.round(used * 100) / 100, unit: line.unit, always: false });
+    const remaining = Math.round((line.quantity - used) * 100) / 100;
+    if (remaining <= 0) continue;
+    const ratio = remaining / line.quantity;
+    kept.push({
+      ...line,
+      quantity: remaining,
+      estimatedPrice: line.estimatedPrice == null ? null : Math.round(line.estimatedPrice * ratio * 100) / 100,
+    });
+  }
+  return { lines: kept, covered };
+}
+
 /** Charge une liste appartenant à l'utilisateur connecté (404 sinon). */
 async function ownList(req, res, id) {
   const list = await prisma.shoppingList.findFirst({ where: { id, userId: req.user.id }, include: withItems });
@@ -104,7 +146,9 @@ router.post(
       });
       if (meals.length === 0) return res.status(400).json({ error: 'Aucun repas planifié cette semaine.' });
 
-      const lines = aggregateIngredients(meals.map((m) => scaleRecipe(m.recipe, m.servings)));
+      const needed = aggregateIngredients(meals.map((m) => scaleRecipe(m.recipe, m.servings)));
+      const pantryItems = await prisma.pantryItem.findMany({ where: { userId: req.user.id } });
+      const { lines, covered } = applyPantry(needed, pantryItems);
       const name = req.body.name ?? `Courses de la semaine du ${dates[0]}`;
       // Régénérer remplace la liste de la même semaine au lieu d'en créer une en double
       const [, list] = await prisma.$transaction([
@@ -114,7 +158,9 @@ router.post(
           include: withItems,
         }),
       ]);
-      res.status(201).json({ list });
+      // Ce qui a été pris dans le garde-manger, avec le nom de l'ingrédient, pour l'afficher
+      const names = new Map(meals.flatMap((m) => m.recipe.ingredients.map((ri) => [ri.ingredientId, ri.ingredient.name])));
+      res.status(201).json({ list, fromPantry: covered.map((c) => ({ ...c, name: names.get(c.ingredientId) })) });
     } catch (err) {
       next(err);
     }
