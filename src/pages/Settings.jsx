@@ -8,6 +8,10 @@ import CurrencyIndicator from '../components/CurrencyIndicator';
 import { API_BASE_URL } from '../lib/api';
 
 const Settings = () => {
+  // Déjà ouverte depuis l'écran d'accueil : inutile d'expliquer comment l'y ajouter
+  const installedAsApp =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true);
   const navigate = useNavigate();
   const { user, isAuthenticated, loading: authLoading, logout } = useAuth();
   const { t, language, changeLanguage, currency, currencySymbol, country, changeCountry } = useI18n();
@@ -253,6 +257,20 @@ const Settings = () => {
         )}
 
         <div className="space-y-8">
+          {/* Installer sur le téléphone */}
+          {!installedAsApp && (
+            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 transition-colors">
+              <h2 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-2">📱 CookRoute sur votre téléphone</h2>
+              <p className="text-sm text-light-gray-600 dark:text-gray-300">
+                Ajoutez l’icône à l’écran d’accueil : CookRoute s’ouvre alors en plein écran, comme une application.
+              </p>
+              <ul className="mt-3 space-y-1 text-sm text-light-gray-700 dark:text-gray-300">
+                <li><strong>iPhone (Safari) :</strong> bouton Partager, puis « Sur l’écran d’accueil ».</li>
+                <li><strong>Android (Chrome) :</strong> menu ⋮, puis « Ajouter à l’écran d’accueil ».</li>
+              </ul>
+            </div>
+          )}
+
           {/* Configuration actuelle */}
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 transition-colors">
             <h2 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-6">
