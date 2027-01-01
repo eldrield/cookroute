@@ -140,9 +140,9 @@ const Login = () => {
               </div>
 
               <div className="text-sm">
-                <a href="#" className="font-medium text-light-blue-600 dark:text-light-blue-400 hover:text-light-blue-500 dark:hover:text-light-blue-300">
+                <Link to="/contact" className="font-medium text-light-blue-600 dark:text-light-blue-400 hover:text-light-blue-500 dark:hover:text-light-blue-300">
                   Mot de passe oublié ?
-                </a>
+                </Link>
               </div>
             </div>
 

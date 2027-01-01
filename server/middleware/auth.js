@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma.js';
+import { IS_PROD } from '../lib/env.js';
 
 export const SESSION_COOKIE = 'cookroute_session';
 const SESSION_DAYS = 7;
@@ -18,7 +19,7 @@ export function setSessionCookie(res, userId) {
   const token = jwt.sign({ sub: userId }, getSecret(), { expiresIn: `${SESSION_DAYS}d` });
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: IS_PROD,
     sameSite: 'lax',
     maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
     path: '/',

@@ -9,7 +9,7 @@ import { API_BASE_URL } from '../lib/api';
 
 const Settings = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated, loading: authLoading } = useAuth();
+  const { user, isAuthenticated, loading: authLoading, logout } = useAuth();
   const { t, language, changeLanguage, currency, currencySymbol, country, changeCountry } = useI18n();
   
   const [countries, setCountries] = useState([]);
@@ -18,6 +18,46 @@ const Settings = () => {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [dataBusy, setDataBusy] = useState(false);
+  const [dataMessage, setDataMessage] = useState('');
+
+  // Loi 25 : télécharger une copie de ses données
+  const handleExport = async () => {
+    setDataBusy(true);
+    setDataMessage('');
+    try {
+      const data = await userService.exportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cookroute-mes-donnees.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setDataMessage(err.message || 'Le téléchargement a échoué.');
+    } finally {
+      setDataBusy(false);
+    }
+  };
+
+  // Loi 25 : supprimer son compte et ses données
+  const handleDelete = async () => {
+    const ok = window.confirm(
+      'Supprimer définitivement votre compte, vos recettes, votre planification et vos listes ? Cette action est irréversible.',
+    );
+    if (!ok) return;
+    setDataBusy(true);
+    setDataMessage('');
+    try {
+      await userService.deleteMyAccount();
+      await logout();
+      navigate('/');
+    } catch (err) {
+      setDataMessage(err.message || 'La suppression a échoué.');
+      setDataBusy(false);
+    }
+  };
 
   // Synchroniser avec les préférences utilisateur
   useUserSync();
@@ -366,6 +406,39 @@ const Settings = () => {
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* Mes données (Loi 25) */}
+          {user && (
+            <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 transition-colors">
+              <h2 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-2">Mes données</h2>
+              <p className="text-sm text-light-gray-600 dark:text-gray-400 mb-6">
+                Téléchargez une copie de vos renseignements ou supprimez votre compte. Voir la{' '}
+                <a href="/confidentialite" className="text-light-blue-600 dark:text-light-blue-400 underline">
+                  politique de confidentialité
+                </a>
+                .
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={dataBusy}
+                  className="px-4 py-2 rounded-md border border-light-gray-300 dark:border-gray-600 text-light-gray-900 dark:text-white hover:bg-light-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+                >
+                  Télécharger mes données
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={dataBusy}
+                  className="px-4 py-2 rounded-md bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  Supprimer mon compte
+                </button>
+              </div>
+              {dataMessage && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{dataMessage}</p>}
             </div>
           )}
         </div>
