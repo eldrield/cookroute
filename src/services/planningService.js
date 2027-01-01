@@ -79,4 +79,28 @@ export const shoppingService = {
       body: JSON.stringify({ isPurchased }),
     });
   },
+
+  /** Crée (ou renvoie) le lien de partage de la liste. */
+  async share(listId) {
+    const { token } = await apiFetch(`/shopping/${listId}/share`, { method: 'POST' });
+    return `${window.location.origin}/liste/${token}`;
+  },
+
+  unshare(listId) {
+    return apiFetch(`/shopping/${listId}/share`, { method: 'DELETE' });
+  },
+};
+
+/** Liste ouverte par lien de partage, sans compte. */
+export const sharedListService = {
+  async get(token) {
+    return (await apiFetch(`/shared/${token}`)).list;
+  },
+
+  setPurchased(token, itemId, isPurchased) {
+    return apiFetch(`/shared/${token}/items/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isPurchased }),
+    });
+  },
 };

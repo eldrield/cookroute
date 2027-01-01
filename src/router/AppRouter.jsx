@@ -14,6 +14,7 @@ import Settings from '../pages/Settings';
 import Legal from '../pages/Legal';
 import Contact from '../pages/Contact';
 import Pantry from '../pages/Pantry';
+import SharedList from '../pages/SharedList';
 
 const AppRouter = () => {
   return (
@@ -28,6 +29,7 @@ const AppRouter = () => {
         <Route path="ajouter-recette" element={<AddRecipe />} />
         <Route path="ingredients" element={<Ingredients />} />
         <Route path="garde-manger" element={<Pantry />} />
+        <Route path="liste/:token" element={<SharedList />} />
         <Route path="ajouter-ingredient" element={<AddIngredient />} />
         <Route path="parametres" element={<Settings />} />
         <Route path="connexion" element={<Login />} />

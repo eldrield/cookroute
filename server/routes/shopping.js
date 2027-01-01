@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { body, param } from 'express-validator';
 import { prisma } from '../lib/prisma.js';
@@ -150,11 +151,24 @@ router.post(
       const pantryItems = await prisma.pantryItem.findMany({ where: { userId: req.user.id } });
       const { lines, covered } = applyPantry(needed, pantryItems);
       const name = req.body.name ?? `Courses de la semaine du ${dates[0]}`;
-      // Régénérer remplace la liste de la même semaine au lieu d'en créer une en double
+      // Régénérer remplace la liste de la même semaine au lieu d'en créer une en double.
+      // On garde son lien de partage et les articles déjà cochés (même ingrédient, même unité).
+      const previous = await prisma.shoppingList.findFirst({
+        where: { userId: req.user.id, name },
+        include: { items: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const wasPurchased = (l) =>
+        previous?.items.some((i) => i.isPurchased && i.ingredientId === l.ingredientId && i.unit === l.unit) ?? false;
       const [, list] = await prisma.$transaction([
         prisma.shoppingList.deleteMany({ where: { userId: req.user.id, name } }),
         prisma.shoppingList.create({
-          data: { name, userId: req.user.id, items: { create: lines } },
+          data: {
+            name,
+            userId: req.user.id,
+            shareToken: previous?.shareToken ?? null,
+            items: { create: lines.map((l) => ({ ...l, isPurchased: wasPurchased(l) })) },
+          },
           include: withItems,
         }),
       ]);
@@ -187,6 +201,33 @@ router.patch(
     }
   },
 );
+
+// POST /api/shopping/:id/share — crée (ou renvoie) le lien de partage de la liste
+router.post('/:id/share', [idParam('id')], handleValidationErrors, async (req, res, next) => {
+  try {
+    const list = await ownList(req, res, req.params.id);
+    if (!list) return;
+    if (list.shareToken) return res.json({ token: list.shareToken });
+    // 24 octets aléatoires : impossible à deviner, à révoquer si le lien circule trop
+    const token = crypto.randomBytes(24).toString('base64url');
+    await prisma.shoppingList.update({ where: { id: list.id }, data: { shareToken: token } });
+    res.status(201).json({ token });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/shopping/:id/share — arrête le partage : l'ancien lien ne marche plus
+router.delete('/:id/share', [idParam('id')], handleValidationErrors, async (req, res, next) => {
+  try {
+    const list = await ownList(req, res, req.params.id);
+    if (!list) return;
+    await prisma.shoppingList.update({ where: { id: list.id }, data: { shareToken: null } });
+    res.json({ message: 'Partage arrêté' });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // DELETE /api/shopping/:id
 router.delete('/:id', [idParam('id')], handleValidationErrors, async (req, res, next) => {

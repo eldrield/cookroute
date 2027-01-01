@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { shoppingService, dateOfDay } from '../services/planningService';
 import { pantryService } from '../services/pantryService';
+import ShoppingItems from './ShoppingItems';
 
 const DEFAULT_MEALS = [
   { key: 'matin', label: 'Matin' },
@@ -25,6 +26,8 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
   const [list, setList] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [shareUrl, setShareUrl] = useState(null);
+  const [shareNote, setShareNote] = useState(null);
 
   // Tous les repas planifiés de la semaine, à plat
   const plannedMeals = days.flatMap(({ key, label }) =>
@@ -52,7 +55,9 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
     setLoading(true);
     setError(null);
     try {
-      setList(await shoppingService.generateForWeek(mondayISO));
+      const generated = await shoppingService.generateForWeek(mondayISO);
+      setList(generated);
+      setShareUrl(generated.shareToken ? `${window.location.origin}/liste/${generated.shareToken}` : null);
     } catch (err) {
       setError(err.message);
       setList(null);
@@ -79,6 +84,33 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
       setList(await shoppingService.generateForWeek(mondayISO));
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  // Partager : la feuille de partage de l'iPhone (Messages, etc.), sinon le lien est copié
+  const share = async () => {
+    setShareNote(null);
+    try {
+      const url = shareUrl ?? (await shoppingService.share(list.id));
+      setShareUrl(url);
+      if (navigator.share) {
+        await navigator.share({ title: list.name, text: 'Notre liste de courses CookRoute', url }).catch(() => {});
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setShareNote('Lien copié.');
+      }
+    } catch (err) {
+      setShareNote(err.message);
+    }
+  };
+
+  const stopSharing = async () => {
+    try {
+      await shoppingService.unshare(list.id);
+      setShareUrl(null);
+      setShareNote('Partage arrêté : l’ancien lien ne marche plus.');
+    } catch (err) {
+      setShareNote(err.message);
     }
   };
 
@@ -194,41 +226,45 @@ const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, g
           {error && <p className="text-sm text-red-600">Impossible de générer la liste : {error}</p>}
 
           {!loading && !error && items.length > 0 && (
-            <ul className="divide-y divide-light-gray-100 dark:divide-gray-700">
-              {[...items]
-                .sort((a, b) => a.ingredient.name.localeCompare(b.ingredient.name, 'fr'))
-                .map((item) => (
-                  <li key={item.id} className="flex items-center gap-3 py-2">
-                    <input
-                      id={`item-${item.id}`}
-                      type="checkbox"
-                      checked={item.isPurchased}
-                      onChange={() => togglePurchased(item)}
-                      className="h-4 w-4 accent-light-blue-600"
-                    />
-                    <label
-                      htmlFor={`item-${item.id}`}
-                      className={`flex-1 text-sm ${item.isPurchased ? 'line-through text-light-gray-400' : 'text-light-gray-800 dark:text-gray-200'}`}
-                    >
-                      {item.ingredient.name}
-                      <span className="ml-2 text-light-gray-500 dark:text-gray-400">
-                        {Number(Number(item.quantity).toFixed(2)).toLocaleString('fr-CA')} {item.unit}
-                      </span>
-                    </label>
-                    {item.estimatedPrice != null && (
-                      <span className="text-sm text-light-gray-600 dark:text-gray-300">{formatPrice(item.estimatedPrice)}</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => alreadyHave(item)}
-                      title="J'en ai toujours : l'ajouter au garde-manger"
-                      className="text-xs text-light-gray-500 dark:text-gray-400 px-2 py-1 rounded hover:bg-light-gray-100 dark:hover:bg-gray-700"
-                    >
-                      🏠 J'en ai
-                    </button>
-                  </li>
-                ))}
-            </ul>
+            <ShoppingItems
+              items={items}
+              onToggle={togglePurchased}
+              extra={(item) => (
+                <button
+                  type="button"
+                  onClick={() => alreadyHave(item)}
+                  title="J'en ai toujours : l'ajouter au garde-manger"
+                  className="text-xs text-light-gray-500 dark:text-gray-400 px-2 py-1 rounded hover:bg-light-gray-100 dark:hover:bg-gray-700"
+                >
+                  🏠 J'en ai
+                </button>
+              )}
+            />
+          )}
+
+          {!loading && !error && list && (
+            <div className="mt-4 pt-3 border-t border-light-gray-100 dark:border-gray-700 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={share}
+                  className="rounded-md bg-light-blue-600 text-white px-3 py-1.5 font-medium hover:bg-light-blue-700"
+                >
+                  🔗 Partager la liste
+                </button>
+                {shareUrl && (
+                  <button type="button" onClick={stopSharing} className="text-red-600 dark:text-red-400 px-2 py-1.5">
+                    Arrêter le partage
+                  </button>
+                )}
+              </div>
+              {shareUrl && (
+                <p className="mt-2 text-xs text-light-gray-500 dark:text-gray-400 break-all">
+                  Qui a ce lien voit la liste et coche les articles, sans compte : {shareUrl}
+                </p>
+              )}
+              {shareNote && <p className="mt-1 text-xs text-light-gray-600 dark:text-gray-300">{shareNote}</p>}
+            </div>
           )}
 
           {!loading && !error && list?.fromPantry?.length > 0 && (
