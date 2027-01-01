@@ -55,8 +55,9 @@ describe('Ingrédients : prix et calories', () => {
     expect(saved.baseUnit).toBe('kg');
   });
 
-  it('garde les champs absents lors d’une modification partielle', async () => {
-    const { agent } = await signedInAgent('alice@example.com');
+  it('garde les champs absents lors d’une modification partielle (admin)', async () => {
+    const { agent, user } = await signedInAgent('alice@example.com');
+    await prisma.user.update({ where: { id: user.id }, data: { role: 'ADMIN' } });
     const { body } = await agent.post('/api/ingredients').send({ name: 'Beurre', basePrice: 6, baseQuantity: 454, baseUnit: 'g' });
     const res = await agent.put(`/api/ingredients/${body.ingredient.id}`).send({ name: 'Beurre salé', category: 'dairy' });
 
