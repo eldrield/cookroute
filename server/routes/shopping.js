@@ -55,6 +55,17 @@ export function aggregateIngredients(recipes) {
   }));
 }
 
+/**
+ * Recette mise à l'échelle des portions prévues pour le repas :
+ * 6 portions d'une recette pour 4 = quantités × 1,5 (et donc coût × 1,5).
+ */
+export function scaleRecipe(recipe, servings) {
+  const base = recipe.servings || 1;
+  const factor = servings ? servings / base : 1;
+  if (factor === 1) return recipe;
+  return { ...recipe, ingredients: recipe.ingredients.map((ri) => ({ ...ri, quantity: Number(ri.quantity) * factor })) };
+}
+
 /** Charge une liste appartenant à l'utilisateur connecté (404 sinon). */
 async function ownList(req, res, id) {
   const list = await prisma.shoppingList.findFirst({ where: { id, userId: req.user.id }, include: withItems });
@@ -104,7 +115,7 @@ router.post(
       });
       if (meals.length === 0) return res.status(400).json({ error: 'Aucun repas planifié cette semaine.' });
 
-      const lines = aggregateIngredients(meals.map((m) => m.recipe));
+      const lines = aggregateIngredients(meals.map((m) => scaleRecipe(m.recipe, m.servings)));
       const name = req.body.name ?? `Courses de la semaine du ${dates[0]}`;
       // Régénérer remplace la liste de la même semaine au lieu d'en créer une en double
       const [, list] = await prisma.$transaction([

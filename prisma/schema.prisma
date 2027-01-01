@@ -56,6 +56,7 @@ model User {
   recipes       Recipe[]
   mealPlannings MealPlanning[]
   shoppingLists ShoppingList[]
+  savedRecipes  SavedRecipe[]
 
   @@map("users")
 }
@@ -82,8 +83,22 @@ model Recipe {
   ingredients   RecipeIngredient[]
   steps         RecipeStep[]
   mealPlannings MealPlanning[]
+  savedBy       SavedRecipe[]
 
   @@map("recipes")
+}
+
+// Recettes mises de côté (favoris) par un utilisateur, les siennes ou celles d'autres (publiques)
+model SavedRecipe {
+  userId    String   @map("user_id")
+  recipeId  Int      @map("recipe_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, recipeId])
+  @@map("saved_recipes")
 }
 
 // Table des ingrédients de base
@@ -243,6 +258,7 @@ model MealPlanning {
   mealType MealType @map("meal_type")
   recipeId Int?     @map("recipe_id")
   userId   String?  @map("user_id") // Planification par utilisateur
+  servings Int?     // Portions à préparer pour ce repas (vide = portions de la recette)
 
   // Relations
   recipe Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)

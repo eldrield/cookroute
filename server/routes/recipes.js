@@ -201,6 +201,54 @@ router.get('/', async (req, res) => {
   }
 });
 
+// Inclusions communes : ingrédients (avec le catalogue, pour les prix) et étapes dans l'ordre
+const fullRecipe = {
+  ingredients: { include: { ingredient: true }, orderBy: { id: 'asc' } },
+  steps: { orderBy: { stepNumber: 'asc' } },
+};
+
+// GET /api/recipes/saved - Mes recettes sauvegardées (favoris), encore visibles
+router.get('/saved', requireAuth, async (req, res, next) => {
+  try {
+    const saved = await prisma.savedRecipe.findMany({
+      where: { userId: req.user.id, recipe: { OR: [{ isPublic: true }, { userId: req.user.id }] } },
+      include: { recipe: { include: fullRecipe } },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ recipes: saved.map((s) => s.recipe) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/recipes/:id/save - Sauvegarder une recette visible (publique ou à soi)
+router.put('/:id/save', requireAuth, [param('id').isInt({ min: 1 }).withMessage('ID invalide').toInt()],
+  handleValidationErrors, async (req, res, next) => {
+    try {
+      const recipe = await prisma.recipe.findUnique({ where: { id: req.params.id } });
+      if (!recipe || !canView(recipe, req.user)) return res.status(404).json({ error: 'Recette non trouvée' });
+      await prisma.savedRecipe.upsert({
+        where: { userId_recipeId: { userId: req.user.id, recipeId: recipe.id } },
+        update: {},
+        create: { userId: req.user.id, recipeId: recipe.id },
+      });
+      res.json({ message: 'Recette sauvegardée', saved: true });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+// DELETE /api/recipes/:id/save - Retirer une recette de mes sauvegardes
+router.delete('/:id/save', requireAuth, [param('id').isInt({ min: 1 }).withMessage('ID invalide').toInt()],
+  handleValidationErrors, async (req, res, next) => {
+    try {
+      await prisma.savedRecipe.deleteMany({ where: { userId: req.user.id, recipeId: req.params.id } });
+      res.json({ message: 'Recette retirée des sauvegardes', saved: false });
+    } catch (err) {
+      next(err);
+    }
+  });
+
 // GET /api/recipes/:id - Récupérer une recette par ID
 router.get('/:id', [
   param('id').isInt({ min: 1 }).withMessage('ID invalide')

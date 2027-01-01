@@ -60,11 +60,18 @@ router.put(
     param('date').isISO8601().withMessage('Date invalide'),
     param('mealType').isIn(MEAL_TYPES).withMessage('Type de repas invalide'),
     body('recipeId').isInt({ min: 1 }).withMessage('ID de recette invalide').toInt(),
+    body('servings')
+      .optional({ values: 'null' })
+      .isInt({ min: 1, max: 50 })
+      .withMessage('Le nombre de portions doit être entre 1 et 50')
+      .toInt(),
   ],
   handleValidationErrors,
   async (req, res, next) => {
     try {
       const { recipeId } = req.body;
+      // Portions : absent = on garde celles déjà choisies, null = celles de la recette
+      const servings = 'servings' in req.body ? req.body.servings ?? null : undefined;
       // On ne peut planifier qu'une recette visible : publique ou à soi
       const recipe = await prisma.recipe.findFirst({
         where: { id: recipeId, OR: [{ isPublic: true }, { userId: req.user.id }] },
@@ -73,8 +80,14 @@ router.put(
 
       const meal = await prisma.mealPlanning.upsert({
         where: slotKey(req),
-        update: { recipeId },
-        create: { date: toDate(req.params.date), mealType: req.params.mealType, userId: req.user.id, recipeId },
+        update: { recipeId, ...(servings !== undefined && { servings }) },
+        create: {
+          date: toDate(req.params.date),
+          mealType: req.params.mealType,
+          userId: req.user.id,
+          recipeId,
+          servings: servings ?? null,
+        },
         include: { recipe: recipeSummary },
       });
       res.json({ message: 'Repas planifié', meal });
