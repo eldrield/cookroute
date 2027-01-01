@@ -52,7 +52,7 @@ const ShoppingItems = ({ items, onToggle, extra, large = false }) => {
                 >
                   {item.ingredient.name}
                   <span className="ml-2 text-light-gray-500 dark:text-gray-400">
-                    {Number(Number(item.quantity).toFixed(2)).toLocaleString('fr-CA')} {item.unit}
+                    {Number(Number(item.quantity).toFixed(2)).toLocaleString('fr-CA')} {item.unit === 'pièce' && item.quantity > 1 ? 'pièces' : item.unit}
                   </span>
                 </label>
                 {item.estimatedPrice != null && (

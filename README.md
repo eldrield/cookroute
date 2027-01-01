@@ -21,7 +21,15 @@ L'interface est disponible en 4 variantes (français et anglais, Canada et Franc
   catalogue d'ingrédients est utilisé.
 - **Planning hebdomadaire** (matin, midi, soir) enregistré sur le compte, avec les portions de chaque
   repas et les totaux par jour ; ajout au planning depuis la fiche d'une recette ; affichage adapté au téléphone.
-- **Liste de courses** générée depuis le planning : ingrédients regroupés, quantités selon les portions, coût estimé.
+- **Réutiliser une semaine** : recopier les repas d'une semaine passée (1 à 4 semaines en arrière).
+- **Liste de courses** générée depuis le planning : ingrédients regroupés par rayon, quantités selon les portions,
+  coût estimé ; les cases cochées restent cochées quand on regénère la liste.
+- **Garde-manger** : ce qu'on a déjà (« j'en ai toujours » ou une quantité) est retiré de la liste de courses.
+- **Liste partagée** : un lien à envoyer (texto, courriel) pour lire et cocher la liste à plusieurs, sans compte ;
+  le lien se révoque d'un bouton.
+- **Importer une recette depuis un lien** : les données schema.org de la page pré-remplissent le formulaire,
+  ingrédients reliés au catalogue.
+- **Icône sur l'écran d'accueil** du téléphone (iPhone et Android), ouverture en plein écran.
 - **Catalogue d'ingrédients** avec prix par enseigne (données indicatives).
 - **4 langues / 2 pays** : fr-CA, en-CA, fr-FR, en-FR, prix affichés dans la devise du pays.
 - **Thème clair / sombre.**
@@ -68,6 +76,11 @@ Ce projet est né d'un prototype dont la connexion était simulée côté naviga
   existe ou non.
 - **Entrées contrôlées** : validation de chaque route, tri limité à une liste de champs autorisés,
   pagination plafonnée, limitation de débit renforcée sur la connexion.
+- **Import par lien protégé contre la SSRF** : le serveur n'ouvre que des adresses http(s) publiques
+  (chaque IP résolue est vérifiée et la connexion se fait sur cette IP), redirections revérifiées,
+  délai, taille et type de contenu limités.
+- **Lien de partage** : jeton aléatoire de 192 bits, révocable ; la page partagée ne montre rien du propriétaire
+  et ne permet que de cocher des articles de cette liste.
 - **Secrets hors du code** : clé de session et base de données en variables d'environnement ;
   l'API refuse de démarrer sans clé de session suffisamment longue.
 
