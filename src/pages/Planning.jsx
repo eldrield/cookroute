@@ -5,6 +5,7 @@ import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
 import { useUserSync } from '../hooks/useUserSync';
 import WeekCalendar from '../components/WeekCalendar';
+import CopyWeek from '../components/CopyWeek';
 import PlanningActions from '../components/PlanningActions';
 import { useAuth } from '../context/AuthContext';
 import { planningService, emptyWeek, mondayOf, toISODate, dateOfDay } from '../services/planningService';
@@ -26,6 +27,7 @@ const Planning = () => {
   const { isAuthenticated } = useAuth();
   const [weeklyPlan, setWeeklyPlan] = useState(emptyWeek);
   const [planError, setPlanError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const mondayISO = toISODate(mondayOf(selectedWeek));
 
   const days = [
@@ -53,7 +55,7 @@ const Planning = () => {
     return () => {
       cancelled = true;
     };
-  }, [mondayISO, isAuthenticated]);
+  }, [mondayISO, isAuthenticated, reloadKey]);
 
   // Calculer le début et la fin de la semaine sélectionnée
   const getWeekBounds = (date) => {
@@ -229,6 +231,8 @@ const Planning = () => {
             </div>
 
           </div>
+
+          {isAuthenticated && <CopyWeek mondayISO={mondayISO} onCopied={() => setReloadKey((k) => k + 1)} />}
 
           {/* Calendrier de sélection de semaine */}
           {showWeekPicker && (

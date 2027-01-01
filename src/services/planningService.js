@@ -62,6 +62,10 @@ export const planningService = {
   },
 };
 
+/** Recopie les repas de la semaine `fromMonday` dans la semaine `toMonday`. Renvoie { copied, skipped }. */
+planningService.copyWeek = (fromMonday, toMonday, replace = false) =>
+  apiFetch('/planning/copy', { method: 'POST', body: JSON.stringify({ from: fromMonday, to: toMonday, replace }) });
+
 export const shoppingService = {
   /** Génère (ou régénère) la liste de courses de la semaine à partir du planning. */
   async generateForWeek(mondayISO) {
