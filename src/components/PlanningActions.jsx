@@ -4,18 +4,18 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { shoppingService, dateOfDay } from '../services/planningService';
 
-const MEALS = [
-  { key: 'matin', label: 'Déjeuner' },
-  { key: 'midi', label: 'Dîner' },
-  { key: 'soir', label: 'Souper' },
+const DEFAULT_MEALS = [
+  { key: 'matin', label: 'Matin' },
+  { key: 'midi', label: 'Midi' },
+  { key: 'soir', label: 'Soir' },
 ];
 
 /**
  * Actions sous le planning : liste de courses, coût total de la semaine, export CSV.
- * `days` : [{ key, label }] · `weeklyPlan` : { lundi: { matin: 'Recette', … }, … }
- * `getRecipeDetails(nom)` : { cost, time, calories }
+ * `days` : [{ key, label }] · `weeklyPlan` : { lundi: { matin: { recipeId, name, servings } | null, … }, … }
+ * `getRecipeDetails(repas)` : { cost, time, calories } selon les portions prévues
  */
-const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
+const PlanningActions = ({ days, meals = DEFAULT_MEALS, weeklyPlan, mondayISO, getRecipeDetails }) => {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const { formatPrice } = useI18n();
@@ -27,10 +27,10 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
 
   // Tous les repas planifiés de la semaine, à plat
   const plannedMeals = days.flatMap(({ key, label }) =>
-    MEALS.filter((m) => weeklyPlan[key]?.[m.key]).map((m) => {
-      const recipe = weeklyPlan[key][m.key];
-      const details = getRecipeDetails(recipe) ?? { cost: '0', calories: 0, time: 0 };
-      return { dayKey: key, dayLabel: label, meal: m.label, recipe, ...details, cost: Number(details.cost) };
+    meals.filter((m) => weeklyPlan[key]?.[m.key]).map((m) => {
+      const slot = weeklyPlan[key][m.key];
+      const details = getRecipeDetails(slot) ?? { cost: 0, calories: 0, time: 0 };
+      return { dayKey: key, dayLabel: label, meal: m.label, recipe: slot.name, servings: slot.servings, ...details, cost: Number(details.cost) };
     }),
   );
   const hasMeals = plannedMeals.length > 0;
@@ -74,18 +74,19 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
   const exportCsv = () => {
     const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = [
-      ['Jour', 'Date', 'Repas', 'Recette', 'Coût estimé', 'Calories', 'Temps (min)'],
+      ['Jour', 'Date', 'Repas', 'Recette', 'Portions', 'Coût estimé', 'Calories', 'Temps (min)'],
       ...plannedMeals.map((m) => [
         m.dayLabel,
         dateOfDay(mondayISO, m.dayKey),
         m.meal,
         m.recipe,
+        m.servings,
         m.cost.toFixed(2).replace('.', ','),
         m.calories,
         m.time,
       ]),
       [],
-      ['Total', '', '', '', totals.cost.toFixed(2).replace('.', ','), totals.calories, ''],
+      ['Total', '', '', '', '', totals.cost.toFixed(2).replace('.', ','), totals.calories, ''],
     ];
     // Point-virgule + BOM UTF-8 : s'ouvre correctement dans Excel en français
     const csv = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
@@ -162,7 +163,7 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
             </div>
           </dl>
           <p className="mt-3 text-xs text-light-gray-500 dark:text-gray-400">
-            Coût des recettes entières, calculé au prorata du prix des paquets d'ingrédients.
+            Coût selon les portions prévues à chaque repas, au prorata du prix des paquets d'ingrédients.
           </p>
         </div>
       )}
@@ -200,7 +201,7 @@ const PlanningActions = ({ days, weeklyPlan, mondayISO, getRecipeDetails }) => {
                     >
                       {item.ingredient.name}
                       <span className="ml-2 text-light-gray-500 dark:text-gray-400">
-                        {Number(item.quantity.toFixed(2)).toLocaleString('fr-CA')} {item.unit}
+                        {Number(Number(item.quantity).toFixed(2)).toLocaleString('fr-CA')} {item.unit}
                       </span>
                     </label>
                     {item.estimatedPrice != null && (

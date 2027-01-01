@@ -1,22 +1,27 @@
 import { useState, useEffect } from 'react';
-import { recipeCost, recipeCalories } from '../../shared/recipeMath.js';
-import { Link } from 'react-router-dom';
+import { recipeCost, recipeCalories, scaleRecipe } from '../../shared/recipeMath.js';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
 import { useUserSync } from '../hooks/useUserSync';
 import WeekCalendar from '../components/WeekCalendar';
 import PlanningActions from '../components/PlanningActions';
 import { useAuth } from '../context/AuthContext';
-import { planningService, emptyWeek, mondayOf, toISODate } from '../services/planningService';
+import { planningService, emptyWeek, mondayOf, toISODate, dateOfDay } from '../services/planningService';
 
 const Planning = () => {
-  const { recipes } = useRecipes();
+  const { recipes, savedRecipes } = useRecipes();
   const { t, formatPrice } = useI18n();
   
   // Synchroniser avec les préférences utilisateur
   useUserSync();
   
-  const [selectedWeek, setSelectedWeek] = useState(new Date());
+  // ?week=AAAA-MM-JJ : revenir sur la semaine où l'on vient de choisir une recette
+  const [searchParams] = useSearchParams();
+  const weekParam = searchParams.get('week');
+  const [selectedWeek, setSelectedWeek] = useState(() =>
+    /^\d{4}-\d{2}-\d{2}$/.test(weekParam ?? '') ? new Date(`${weekParam}T12:00:00`) : new Date(),
+  );
   const [showWeekPicker, setShowWeekPicker] = useState(false);
   const { isAuthenticated } = useAuth();
   const [weeklyPlan, setWeeklyPlan] = useState(emptyWeek);
@@ -67,41 +72,90 @@ const Planning = () => {
     return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   };
 
-  // Fonction pour obtenir les détails d'une recette par nom
-  const getRecipeDetails = (recipeName) => {
-    if (!recipeName) return null;
-    const recipe = recipes.find(r => r.name === recipeName);
-    if (!recipe) return { cost: '0.00', time: 0, calories: 0 };
-    
-    const totalCost = recipeCost(recipe);
-    const totalCalories = recipeCalories(recipe);
-    
-    const totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
-    
+  const MEALS = [
+    { key: 'matin', label: t('planning.breakfast') || 'Matin', icon: '🌅', color: 'orange' },
+    { key: 'midi', label: t('planning.lunch') || 'Midi', icon: '☀️', color: 'yellow' },
+    { key: 'soir', label: t('planning.dinner') || 'Soir', icon: '🌙', color: 'purple' },
+  ];
+  const chip = {
+    orange: 'bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300',
+    yellow: 'bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300',
+    purple: 'bg-purple-50 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300',
+  };
+  const selectUrl = (dayKey, mealKey) => `/selectionner-recette?week=${mondayISO}&day=${dayKey}&meal=${mealKey}`;
+
+  // Détails d'un repas planifié, selon les portions prévues : { cost, time, calories }
+  const getRecipeDetails = (slot) => {
+    if (!slot) return null;
+    const recipe = recipes.find((r) => r.id === slot.recipeId) ?? savedRecipes.find((r) => r.id === slot.recipeId);
+    if (!recipe) return { cost: 0, time: 0, calories: 0 };
+    const scaled = scaleRecipe(recipe, slot.servings);
     return {
-      cost: totalCost.toFixed(2),
-      time: totalTime,
-      calories: totalCalories
+      cost: recipeCost(scaled),
+      time: (recipe.prepTime || 0) + (recipe.cookTime || 0),
+      calories: recipeCalories(scaled),
     };
   };
 
-  // Calculer les totaux d'une journée
-  const getDayTotals = (dayMeals) => {
-    const meals = [dayMeals.matin, dayMeals.midi, dayMeals.soir].filter(Boolean);
-    const totals = meals.reduce((acc, mealName) => {
-      const details = getRecipeDetails(mealName);
-      if (details) {
-        acc.cost += parseFloat(details.cost);
-        acc.calories += details.calories;
-      }
-      return acc;
-    }, { cost: 0, calories: 0 });
-    
-    return {
-      cost: totals.cost.toFixed(2),
-      calories: totals.calories
-    };
+  // Totaux d'une journée
+  const getDayTotals = (dayMeals) =>
+    MEALS.map((m) => getRecipeDetails(dayMeals[m.key])).filter(Boolean).reduce(
+      (acc, d) => ({ cost: acc.cost + d.cost, calories: acc.calories + d.calories }),
+      { cost: 0, calories: 0 },
+    );
+
+  // Changer les portions d'un repas (affiché tout de suite, annulé si le serveur refuse)
+  const changeServings = async (dayKey, mealKey, servings) => {
+    const slot = weeklyPlan[dayKey][mealKey];
+    if (!slot || servings < 1 || servings > 50) return;
+    const setSlot = (value) =>
+      setWeeklyPlan((w) => ({ ...w, [dayKey]: { ...w[dayKey], [mealKey]: value } }));
+    setSlot({ ...slot, servings });
+    try {
+      await planningService.setMeal(dateOfDay(mondayISO, dayKey), mealKey, slot.recipeId, servings);
+    } catch (err) {
+      setSlot(slot);
+      setPlanError(err.message);
+    }
   };
+
+  // Retirer un repas du planning
+  const removeMeal = async (dayKey, mealKey) => {
+    const slot = weeklyPlan[dayKey][mealKey];
+    setWeeklyPlan((w) => ({ ...w, [dayKey]: { ...w[dayKey], [mealKey]: null } }));
+    try {
+      await planningService.removeMeal(dateOfDay(mondayISO, dayKey), mealKey);
+    } catch (err) {
+      setWeeklyPlan((w) => ({ ...w, [dayKey]: { ...w[dayKey], [mealKey]: slot } }));
+      setPlanError(err.message);
+    }
+  };
+
+  const ServingsStepper = ({ dayKey, mealKey, slot }) => (
+    <div className="inline-flex items-center rounded-md border border-light-gray-300 dark:border-gray-500 text-sm">
+      <button
+        type="button"
+        aria-label="Une portion de moins"
+        disabled={slot.servings <= 1}
+        onClick={() => changeServings(dayKey, mealKey, slot.servings - 1)}
+        className="px-2.5 py-1 disabled:opacity-40"
+      >
+        −
+      </button>
+      <span className="px-1 min-w-[5.5rem] text-center">
+        {slot.servings} portion{slot.servings > 1 ? 's' : ''}
+      </span>
+      <button
+        type="button"
+        aria-label="Une portion de plus"
+        disabled={slot.servings >= 50}
+        onClick={() => changeServings(dayKey, mealKey, slot.servings + 1)}
+        className="px-2.5 py-1 disabled:opacity-40"
+      >
+        +
+      </button>
+    </div>
+  );
 
   const navigateWeek = (direction) => {
     const newDate = new Date(selectedWeek);
@@ -124,7 +178,7 @@ const Planning = () => {
   }, [showWeekPicker]);
 
   return (
-    <div className="min-h-screen bg-light-gray-50 dark:bg-gray-900 py-8 transition-colors">
+    <div className="min-h-screen bg-light-gray-50 dark:bg-gray-900 py-4 sm:py-8 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Système de navigation de semaine */}
@@ -139,7 +193,7 @@ const Planning = () => {
             Impossible de charger le planning : {planError}
           </div>
         )}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-6 transition-colors">
+        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 sm:p-6 mb-6 transition-colors">
           <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
             {/* Navigation semaine */}
             <div className="flex items-center gap-4">
@@ -202,10 +256,46 @@ const Planning = () => {
           </div>
         </div>
 
-        {/* Tableau de la semaine - Format colonnes */}
-        <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden transition-colors">
+        {/* Semaine sur téléphone : un jour sous l'autre */}
+        <div className="md:hidden space-y-3">
+          {days.map(({ key, label }) => (
+            <div key={key} className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 transition-colors">
+              <div className="flex items-baseline justify-between mb-2">
+                <h3 className="font-semibold text-light-gray-900 dark:text-white">{label}</h3>
+                <span className="text-xs text-light-gray-500 dark:text-gray-400">
+                  {new Date(`${dateOfDay(mondayISO, key)}T12:00:00`).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' })}
+                </span>
+              </div>
+              <div className="divide-y divide-light-gray-100 dark:divide-gray-700">
+                {MEALS.map((m) => {
+                  const slot = weeklyPlan[key]?.[m.key];
+                  return (
+                    <div key={m.key} className="flex items-center gap-3 py-2">
+                      <span className="w-16 shrink-0 text-xs font-medium text-light-gray-500 dark:text-gray-400">
+                        {m.icon} {m.label}
+                      </span>
+                      {slot ? (
+                        <Link to={selectUrl(key, m.key)} className={`flex-1 min-w-0 truncate rounded px-2 py-1.5 text-sm font-medium ${chip[m.color]}`}>
+                          {slot.name}
+                          <span className="ml-1 text-xs opacity-75">· {slot.servings} p.</span>
+                        </Link>
+                      ) : (
+                        <Link to={selectUrl(key, m.key)} className="flex-1 py-1.5 text-sm italic text-light-gray-400 dark:text-gray-500">
+                          + {t('common.add') || 'Ajouter'}
+                        </Link>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Semaine sur ordinateur : une colonne par jour */}
+        <div className="hidden md:block bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden transition-colors">
           <div className="overflow-x-auto">
-            <table className="min-w-full">
+            <table className="min-w-full table-fixed">
               <thead className="bg-light-gray-50 dark:bg-gray-700">
                 <tr>
                   {days.map(({ key, label }) => (
@@ -220,71 +310,28 @@ const Planning = () => {
                   {days.map(({ key }) => (
                     <td key={key} className="px-2 py-4 text-center align-top">
                       <div className="space-y-3">
-                        {/* Matin */}
-                        <div className="border-b border-light-gray-200 dark:border-gray-600 pb-2">
-                          <div className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">🌅 {t('planning.breakfast') || 'Matin'}</div>
-                          <div className="min-h-[30px] flex items-center justify-center">
-                            {weeklyPlan[key]?.matin ? (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=matin`}
-                                className="bg-orange-50 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300 px-2 py-1 rounded text-xs font-medium hover:bg-orange-100 dark:hover:bg-orange-900/50 transition-colors cursor-pointer"
-                              >
-                                {weeklyPlan[key].matin}
-                              </Link>
-                            ) : (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=matin`}
-                                className="text-light-gray-400 dark:text-gray-500 text-xs italic hover:text-light-gray-600 dark:hover:text-gray-300 transition-colors"
-                              >
-                                + {t('common.add') || 'Ajouter'}
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Midi */}
-                        <div className="border-b border-light-gray-200 dark:border-gray-600 pb-2">
-                          <div className="text-xs font-medium text-yellow-600 dark:text-yellow-400 mb-1">☀️ {t('planning.lunch') || 'Midi'}</div>
-                          <div className="min-h-[30px] flex items-center justify-center">
-                            {weeklyPlan[key]?.midi ? (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=midi`}
-                                className="bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 px-2 py-1 rounded text-xs font-medium hover:bg-yellow-100 dark:hover:bg-yellow-900/50 transition-colors cursor-pointer"
-                              >
-                                {weeklyPlan[key].midi}
-                              </Link>
-                            ) : (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=midi`}
-                                className="text-light-gray-400 dark:text-gray-500 text-xs italic hover:text-light-gray-600 dark:hover:text-gray-300 transition-colors"
-                              >
-                                + {t('common.add') || 'Ajouter'}
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Soir */}
-                        <div className="pb-2">
-                          <div className="text-xs font-medium text-purple-600 dark:text-purple-400 mb-1">🌙 {t('planning.dinner') || 'Soir'}</div>
-                          <div className="min-h-[30px] flex items-center justify-center">
-                            {weeklyPlan[key]?.soir ? (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=soir`}
-                                className="bg-purple-50 dark:bg-purple-900/30 text-purple-800 dark:text-purple-300 px-2 py-1 rounded text-xs font-medium hover:bg-purple-100 dark:hover:bg-purple-900/50 transition-colors cursor-pointer"
-                              >
-                                {weeklyPlan[key].soir}
-                              </Link>
-                            ) : (
-                              <Link
-                                to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=soir`}
-                                className="text-light-gray-400 dark:text-gray-500 text-xs italic hover:text-light-gray-600 dark:hover:text-gray-300 transition-colors"
-                              >
-                                + {t('common.add') || 'Ajouter'}
-                              </Link>
-                            )}
-                          </div>
-                        </div>
+                        {MEALS.map((m, i) => {
+                          const slot = weeklyPlan[key]?.[m.key];
+                          return (
+                            <div key={m.key} className={i < MEALS.length - 1 ? 'border-b border-light-gray-200 dark:border-gray-600 pb-2' : 'pb-2'}>
+                              <div className="text-xs font-medium text-light-gray-500 dark:text-gray-400 mb-1">
+                                {m.icon} {m.label}
+                              </div>
+                              <div className="min-h-[30px] flex items-center justify-center">
+                                {slot ? (
+                                  <Link to={selectUrl(key, m.key)} className={`${chip[m.color]} px-2 py-1 rounded text-xs font-medium hover:opacity-80 transition-opacity`}>
+                                    {slot.name}
+                                    <span className="block opacity-70">{slot.servings} portion{slot.servings > 1 ? 's' : ''}</span>
+                                  </Link>
+                                ) : (
+                                  <Link to={selectUrl(key, m.key)} className="text-light-gray-400 dark:text-gray-500 text-xs italic hover:text-light-gray-600 dark:hover:text-gray-300 transition-colors">
+                                    + {t('common.add') || 'Ajouter'}
+                                  </Link>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </td>
                   ))}
@@ -296,208 +343,106 @@ const Planning = () => {
 
         {/* Résumé et actions */}
         <div className="mt-8 bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden transition-colors">
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <h2 className="text-xl font-semibold text-light-gray-900 dark:text-white mb-6">
               {t('planning.weekSummary') || 'Résumé de la semaine'}
             </h2>
-            
-            {/* Grille des repas par jour */}
+
             <div className="grid gap-4">
               {days.map(({ key, label }) => {
                 const dayMeals = weeklyPlan[key];
-                const hasAnyMeal = dayMeals.matin || dayMeals.midi || dayMeals.soir;
-                
-                if (!hasAnyMeal) return null;
-                
+                if (!MEALS.some((m) => dayMeals[m.key])) return null;
+                const dayTotals = getDayTotals(dayMeals);
+
                 return (
                   <div key={key} className="border border-light-gray-200 dark:border-gray-600 rounded-lg p-4 bg-light-gray-50 dark:bg-gray-700">
-                    <h3 className="font-semibold text-light-gray-900 dark:text-white mb-3 text-lg">
-                      {label}
-                    </h3>
-                    
+                    <h3 className="font-semibold text-light-gray-900 dark:text-white mb-3 text-lg">{label}</h3>
+
                     <div className="grid md:grid-cols-3 gap-4">
-                      {/* Matin */}
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-orange-600 dark:text-orange-400">🌅 Matin</span>
-                        </div>
-                        {dayMeals.matin ? (
-                          <div className="bg-white dark:bg-gray-600 p-3 rounded border border-light-gray-200 dark:border-gray-500">
-                            <div className="font-medium text-light-gray-900 dark:text-white text-sm mb-2">
-                              {dayMeals.matin}
+                      {MEALS.map((m) => {
+                        const slot = dayMeals[m.key];
+                        const details = getRecipeDetails(slot);
+                        return (
+                          <div key={m.key} className="space-y-2">
+                            <div className="text-sm font-medium text-light-gray-600 dark:text-gray-300">
+                              {m.icon} {m.label}
                             </div>
-                            <div className="text-xs text-light-gray-600 dark:text-gray-300 space-y-1 mb-2">
-                              {(() => {
-                                const details = getRecipeDetails(dayMeals.matin);
-                                return details ? (
-                                  <>
-                                    <div>💰 Coût: {formatPrice(Number(details.cost))}</div>
-                                    <div>⏱️ Temps: {details.time} min</div>
-                                    <div>🍎 Calories: {details.calories} kcal</div>
-                                  </>
-                                ) : (
-                                  <div className="text-light-gray-400 dark:text-gray-500">Détails non disponibles</div>
-                                );
-                              })()}
-                            </div>
-                            <Link
-                              to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=matin`}
-                              className="block w-full text-xs bg-light-blue-100 dark:bg-light-blue-900/30 text-light-blue-600 dark:text-light-blue-400 py-1 px-2 rounded hover:bg-light-blue-200 dark:hover:bg-light-blue-900/50 transition-colors text-center"
-                            >
-                              Changer la recette
-                            </Link>
+                            {slot ? (
+                              <div className="bg-white dark:bg-gray-600 p-3 rounded border border-light-gray-200 dark:border-gray-500">
+                                <Link to={`/recettes/${slot.recipeId}`} className="block font-medium text-light-gray-900 dark:text-white text-sm mb-2 hover:underline">
+                                  {slot.name}
+                                </Link>
+                                <div className="mb-2">
+                                  <ServingsStepper dayKey={key} mealKey={m.key} slot={slot} />
+                                </div>
+                                <div className="text-xs text-light-gray-600 dark:text-gray-300 space-y-1 mb-2">
+                                  <div>💰 Coût : {formatPrice(details.cost)}</div>
+                                  <div>⏱️ Temps : {details.time} min</div>
+                                  <div>🍎 Calories : {details.calories} kcal</div>
+                                </div>
+                                <div className="flex gap-2">
+                                  <Link
+                                    to={selectUrl(key, m.key)}
+                                    className="flex-1 text-xs bg-light-blue-100 dark:bg-light-blue-900/30 text-light-blue-600 dark:text-light-blue-400 py-1.5 px-2 rounded hover:bg-light-blue-200 dark:hover:bg-light-blue-900/50 transition-colors text-center"
+                                  >
+                                    Changer
+                                  </Link>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeMeal(key, m.key)}
+                                    className="text-xs text-red-600 dark:text-red-400 py-1.5 px-2 rounded hover:bg-red-50 dark:hover:bg-red-900/20"
+                                  >
+                                    Retirer
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <Link
+                                to={selectUrl(key, m.key)}
+                                className="block w-full text-xs bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 py-2 px-3 rounded border-2 border-dashed border-green-300 dark:border-green-600 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors text-center"
+                              >
+                                + Ajouter une recette
+                              </Link>
+                            )}
                           </div>
-                        ) : (
-                          <Link 
-                            to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=matin`}
-                            className="block w-full text-xs bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 py-2 px-3 rounded border-2 border-dashed border-green-300 dark:border-green-600 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors text-center"
-                          >
-                            + Ajouter une recette
-                          </Link>
-                        )}
-                      </div>
-                      
-                      {/* Midi */}
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-yellow-600 dark:text-yellow-400">☀️ Midi</span>
-                        </div>
-                        {dayMeals.midi ? (
-                          <div className="bg-white dark:bg-gray-600 p-3 rounded border border-light-gray-200 dark:border-gray-500">
-                            <div className="font-medium text-light-gray-900 dark:text-white text-sm mb-2">
-                              {dayMeals.midi}
-                            </div>
-                            <div className="text-xs text-light-gray-600 dark:text-gray-300 space-y-1 mb-2">
-                              {(() => {
-                                const details = getRecipeDetails(dayMeals.midi);
-                                return details ? (
-                                  <>
-                                    <div>💰 Coût: {formatPrice(Number(details.cost))}</div>
-                                    <div>⏱️ Temps: {details.time} min</div>
-                                    <div>🍎 Calories: {details.calories} kcal</div>
-                                  </>
-                                ) : (
-                                  <div className="text-light-gray-400 dark:text-gray-500">Détails non disponibles</div>
-                                );
-                              })()}
-                            </div>
-                            <Link
-                              to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=midi`}
-                              className="block w-full text-xs bg-light-blue-100 dark:bg-light-blue-900/30 text-light-blue-600 dark:text-light-blue-400 py-1 px-2 rounded hover:bg-light-blue-200 dark:hover:bg-light-blue-900/50 transition-colors text-center"
-                            >
-                              Changer la recette
-                            </Link>
-                          </div>
-                        ) : (
-                          <Link 
-                            to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=midi`}
-                            className="block w-full text-xs bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 py-2 px-3 rounded border-2 border-dashed border-green-300 dark:border-green-600 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors text-center"
-                          >
-                            + Ajouter une recette
-                          </Link>
-                        )}
-                      </div>
-                      
-                      {/* Soir */}
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-purple-600 dark:text-purple-400">🌙 Soir</span>
-                        </div>
-                        {dayMeals.soir ? (
-                          <div className="bg-white dark:bg-gray-600 p-3 rounded border border-light-gray-200 dark:border-gray-500">
-                            <div className="font-medium text-light-gray-900 dark:text-white text-sm mb-2">
-                              {dayMeals.soir}
-                            </div>
-                            <div className="text-xs text-light-gray-600 dark:text-gray-300 space-y-1 mb-2">
-                              {(() => {
-                                const details = getRecipeDetails(dayMeals.soir);
-                                return details ? (
-                                  <>
-                                    <div>💰 Coût: {formatPrice(Number(details.cost))}</div>
-                                    <div>⏱️ Temps: {details.time} min</div>
-                                    <div>🍎 Calories: {details.calories} kcal</div>
-                                  </>
-                                ) : (
-                                  <div className="text-light-gray-400 dark:text-gray-500">Détails non disponibles</div>
-                                );
-                              })()}
-                            </div>
-                            <Link
-                              to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=soir`}
-                              className="block w-full text-xs bg-light-blue-100 dark:bg-light-blue-900/30 text-light-blue-600 dark:text-light-blue-400 py-1 px-2 rounded hover:bg-light-blue-200 dark:hover:bg-light-blue-900/50 transition-colors text-center"
-                            >
-                              Changer la recette
-                            </Link>
-                          </div>
-                        ) : (
-                          <Link 
-                            to={`/selectionner-recette?week=${mondayISO}&day=${key}&meal=soir`}
-                            className="block w-full text-xs bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 py-2 px-3 rounded border-2 border-dashed border-green-300 dark:border-green-600 hover:bg-green-200 dark:hover:bg-green-900/50 transition-colors text-center"
-                          >
-                            + Ajouter une recette
-                          </Link>
-                        )}
-                      </div>
+                        );
+                      })}
                     </div>
-                    
-                    {/* Totaux de la journée */}
-                    {(() => {
-                      const dayTotals = getDayTotals(dayMeals);
-                      const hasMeals = dayMeals.matin || dayMeals.midi || dayMeals.soir;
-                      
-                      if (!hasMeals || (dayTotals.cost === '0.00' && dayTotals.calories === 0)) return null;
-                      
-                      return (
-                        <div className="mt-4 pt-3 border-t border-light-gray-300 dark:border-gray-500">
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="font-semibold text-light-gray-900 dark:text-white">
-                              Total de la journée :
-                            </span>
-                            <div className="flex gap-4">
-                              <span className="text-light-blue-600 dark:text-light-blue-400 font-medium">
-                                💰 {formatPrice(Number(dayTotals.cost))}
-                              </span>
-                              <span className="text-orange-600 dark:text-orange-400 font-medium">
-                                🍎 {dayTotals.calories} kcal
-                              </span>
-                            </div>
-                          </div>
+
+                    {(dayTotals.cost > 0 || dayTotals.calories > 0) && (
+                      <div className="mt-4 pt-3 border-t border-light-gray-300 dark:border-gray-500 flex flex-wrap justify-between items-center gap-2 text-sm">
+                        <span className="font-semibold text-light-gray-900 dark:text-white">Total de la journée :</span>
+                        <div className="flex gap-4">
+                          <span className="text-light-blue-600 dark:text-light-blue-400 font-medium">💰 {formatPrice(dayTotals.cost)}</span>
+                          <span className="text-orange-600 dark:text-orange-400 font-medium">🍎 {dayTotals.calories} kcal</span>
                         </div>
-                      );
-                    })()}
+                      </div>
+                    )}
                   </div>
                 );
               })}
-              
-              {/* Message si aucun repas planifié */}
-              {days.every(({ key }) => {
-                const dayMeals = weeklyPlan[key];
-                return !dayMeals.matin && !dayMeals.midi && !dayMeals.soir;
-              }) && (
+
+              {days.every(({ key }) => !MEALS.some((m) => weeklyPlan[key][m.key])) && (
                 <div className="text-center py-8">
                   <div className="text-light-gray-400 dark:text-gray-500 text-lg mb-4">🍽️</div>
-                  <p className="text-light-gray-500 dark:text-gray-400 italic mb-4">
-                    Aucun repas planifié pour le moment
-                  </p>
+                  <p className="text-light-gray-500 dark:text-gray-400 italic mb-4">Aucun repas planifié pour le moment</p>
                   <div className="flex flex-col sm:flex-row gap-3 justify-center">
-                    <Link 
-                      to="/ajouter-recette"
-                      className="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors"
-                    >
+                    <Link to="/ajouter-recette" className="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors">
                       + Créer une recette
                     </Link>
                     <p className="text-sm text-light-gray-400 dark:text-gray-500 self-center">
-                      ou cliquez sur les cases du tableau pour sélectionner des recettes existantes
+                      ou touchez un repas de la semaine pour choisir une recette
                     </p>
                   </div>
                 </div>
               )}
             </div>
           </div>
-          
+
           {/* Actions : liste de courses, coût total, export */}
           <PlanningActions
             days={days}
+            meals={MEALS}
             weeklyPlan={weeklyPlan}
             mondayISO={mondayISO}
             getRecipeDetails={getRecipeDetails}

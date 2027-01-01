@@ -14,7 +14,39 @@ const normalizeRecipe = (recipe) =>
       name: ri.name ?? ri.ingredient?.name ?? '',
       category: ri.category ?? ri.ingredient?.category ?? null,
     })),
+    // L'API stocke le temps d'une étape dans `timeMinutes` ; l'interface lit `time`
+    steps: (recipe.steps ?? []).map((step) => ({ ...step, time: step.time ?? step.timeMinutes ?? 0 })),
   };
+
+const numOrNull = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+
+/** Données envoyées à l'API pour créer ou modifier une recette. */
+const toApiRecipe = (recipeData) => ({
+  name: recipeData.name,
+  description: recipeData.description || '',
+  prepTime: recipeData.prepTime || 0,
+  cookTime: recipeData.cookTime || 0,
+  servings: recipeData.servings || 1,
+  difficulty: recipeData.difficulty || 'FACILE',
+  isPublic: recipeData.isPublic !== undefined ? recipeData.isPublic : false,
+  ingredients:
+    recipeData.ingredients?.map((ing) => ({
+      name: ing.name,
+      quantity: Number(ing.quantity) || 0,
+      unit: ing.unit,
+      category: ing.category || null,
+      packagePrice: numOrNull(ing.packagePrice),
+      packageQuantity: numOrNull(ing.packageQuantity),
+      packageUnit: ing.packageUnit || null,
+      calories: numOrNull(ing.calories),
+      caloriesQuantity: numOrNull(ing.caloriesQuantity),
+      caloriesUnit: ing.caloriesUnit || null,
+    })) || [],
+  steps:
+    recipeData.steps
+      ?.filter((step) => step.description?.trim())
+      .map((step) => ({ description: step.description, time: step.time || 0 })) || [],
+});
 
 
 
@@ -29,6 +61,7 @@ export const useRecipes = () => {
 export const RecipeProvider = ({ children }) => {
   const { user } = useAuth();
   const [recipes, setRecipes] = useState([]);
+  const [savedRecipes, setSavedRecipes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -52,6 +85,7 @@ export const RecipeProvider = ({ children }) => {
   // Recharger les recettes à la connexion / déconnexion (les recettes privées changent)
   useEffect(() => {
     fetchRecipes();
+    fetchSaved();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -59,42 +93,9 @@ export const RecipeProvider = ({ children }) => {
   const addRecipe = async (recipeData) => {
     try {
       setError(null);
-      
-      // Transformer les données pour l'API
-      const apiRecipeData = {
-        name: recipeData.name,
-        description: recipeData.description || '',
-        prepTime: recipeData.prepTime || 0,
-        cookTime: recipeData.cookTime || 0,
-        servings: recipeData.servings || 1,
-        difficulty: recipeData.difficulty || 'FACILE',
-        isPublic: recipeData.isPublic !== undefined ? recipeData.isPublic : false,
-        ingredients: recipeData.ingredients?.map(ing => ({
-          name: ing.name,
-          quantity: ing.quantity,
-          unit: ing.unit,
-          category: ing.category || null,
-          packagePrice: ing.packagePrice || null,
-          packageQuantity: ing.packageQuantity || null,
-          packageUnit: ing.packageUnit || ing.unit,
-          calories: ing.calories || null,
-          caloriesQuantity: ing.caloriesQuantity || null,
-          caloriesUnit: ing.caloriesUnit || null
-        })) || [],
-        steps: recipeData.steps?.map((step, index) => ({
-          description: step.description,
-          time: step.time || 0
-        })) || []
-      };
-
-      const data = await apiCall('/recipes', {
-        method: 'POST',
-        body: JSON.stringify(apiRecipeData),
-      });
-
-      // Ajouter la nouvelle recette à la liste locale
+      const data = await apiCall('/recipes', { method: 'POST', body: JSON.stringify(toApiRecipe(recipeData)) });
       const created = normalizeRecipe(data.recipe);
-      setRecipes(prev => [...prev, created]);
+      setRecipes((prev) => [...prev, created]);
       return created;
     } catch (err) {
       setError(err.message);
@@ -106,12 +107,9 @@ export const RecipeProvider = ({ children }) => {
   const deleteRecipe = async (id) => {
     try {
       setError(null);
-      await apiCall(`/recipes/${id}`, {
-        method: 'DELETE',
-      });
-
-      // Supprimer de la liste locale
-      setRecipes(prev => prev.filter(recipe => recipe.id !== id));
+      await apiCall(`/recipes/${id}`, { method: 'DELETE' });
+      setRecipes((prev) => prev.filter((recipe) => recipe.id !== id));
+      setSavedRecipes((prev) => prev.filter((recipe) => recipe.id !== id));
     } catch (err) {
       setError(err.message);
       throw err;
@@ -122,47 +120,42 @@ export const RecipeProvider = ({ children }) => {
   const updateRecipe = async (id, recipeData) => {
     try {
       setError(null);
-      
-      // Transformer les données pour l'API
-      const apiRecipeData = {
-        name: recipeData.name,
-        description: recipeData.description || '',
-        prepTime: recipeData.prepTime || 0,
-        cookTime: recipeData.cookTime || 0,
-        servings: recipeData.servings || 1,
-        difficulty: recipeData.difficulty || 'FACILE',
-        isPublic: recipeData.isPublic !== undefined ? recipeData.isPublic : false,
-        ingredients: recipeData.ingredients?.map(ing => ({
-          name: ing.name,
-          quantity: ing.quantity,
-          unit: ing.unit,
-          category: ing.category || null,
-          packagePrice: ing.packagePrice || null,
-          packageQuantity: ing.packageQuantity || null,
-          packageUnit: ing.packageUnit || ing.unit,
-          calories: ing.calories || null,
-          caloriesQuantity: ing.caloriesQuantity || null,
-          caloriesUnit: ing.caloriesUnit || null
-        })) || [],
-        steps: recipeData.steps?.map((step, index) => ({
-          description: step.description,
-          time: step.time || 0
-        })) || []
-      };
-
-      const data = await apiCall(`/recipes/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(apiRecipeData),
-      });
-
-      // Mettre à jour dans la liste locale
+      const data = await apiCall(`/recipes/${id}`, { method: 'PUT', body: JSON.stringify(toApiRecipe(recipeData)) });
       const updated = normalizeRecipe(data.recipe);
-      setRecipes(prev => prev.map(recipe => 
-        recipe.id === id ? updated : recipe
-      ));
+      const replace = (list) => list.map((recipe) => (recipe.id === id ? updated : recipe));
+      setRecipes(replace);
+      setSavedRecipes(replace);
       return updated;
     } catch (err) {
       setError(err.message);
+      throw err;
+    }
+  };
+
+  // Recettes sauvegardées (favoris) de l'utilisateur connecté
+  const fetchSaved = async () => {
+    if (!user) {
+      setSavedRecipes([]);
+      return;
+    }
+    try {
+      const data = await apiCall('/recipes/saved');
+      setSavedRecipes((data.recipes || []).map(normalizeRecipe));
+    } catch (err) {
+      console.error('Erreur lors du chargement des recettes sauvegardées:', err);
+    }
+  };
+
+  const isSaved = (id) => savedRecipes.some((recipe) => recipe.id === id);
+
+  // Sauvegarder ou retirer une recette (mise à jour immédiate, annulée si le serveur refuse)
+  const toggleSaved = async (recipe) => {
+    const wasSaved = isSaved(recipe.id);
+    setSavedRecipes((prev) => (wasSaved ? prev.filter((r) => r.id !== recipe.id) : [recipe, ...prev]));
+    try {
+      await apiCall(`/recipes/${recipe.id}/save`, { method: wasSaved ? 'DELETE' : 'PUT' });
+    } catch (err) {
+      setSavedRecipes((prev) => (wasSaved ? [recipe, ...prev] : prev.filter((r) => r.id !== recipe.id)));
       throw err;
     }
   };
@@ -204,6 +197,9 @@ export const RecipeProvider = ({ children }) => {
 
   const value = {
     recipes,
+    savedRecipes,
+    isSaved,
+    toggleSaved,
     loading,
     error,
     addRecipe,

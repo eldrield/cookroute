@@ -65,7 +65,7 @@ const SelectRecipeForPlanning = () => {
     try {
       setSaveError(null);
       await planningService.setMeal(dateOfDay(week ?? toISODate(mondayOf(new Date())), day), meal, recipe.id);
-      navigate('/planification');
+      navigate(week ? `/planification?week=${week}` : '/planification');
     } catch (err) {
       setSaveError(err.message);
     }

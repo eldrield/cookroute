@@ -5,6 +5,7 @@ import {
   ingredientCalories,
   recipeCost,
   recipeCalories,
+  scaleRecipe,
 } from '../../shared/recipeMath.js';
 
 describe('Conversion d’unités', () => {
@@ -60,5 +61,19 @@ describe('Coût et calories des recettes', () => {
     };
     expect(recipeCost(recipe)).toBe(1);
     expect(recipeCalories(recipe)).toBe(50);
+  });
+});
+
+describe('Portions', () => {
+  it('met les quantités et le coût à l’échelle', () => {
+    const recipe = {
+      servings: 4,
+      ingredients: [{ quantity: 400, unit: 'g', packagePrice: 8, packageQuantity: 1, packageUnit: 'kg' }],
+    };
+    const six = scaleRecipe(recipe, 6);
+    expect(six.ingredients[0].quantity).toBe(600);
+    expect(recipeCost(six)).toBeCloseTo(4.8);
+    expect(scaleRecipe(recipe, 4)).toBe(recipe);
+    expect(scaleRecipe(recipe, null)).toBe(recipe);
   });
 });

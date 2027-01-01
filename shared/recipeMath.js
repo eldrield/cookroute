@@ -122,3 +122,17 @@ export function recipeCalories(recipe) {
 export function recipePackagesCost(recipe) {
   return (recipe?.ingredients ?? []).reduce((sum, ri) => sum + (effectiveIngredient(ri).packagePrice ?? 0), 0);
 }
+
+/**
+ * Recette mise à l'échelle d'un nombre de portions :
+ * 6 portions d'une recette pour 4 = quantités × 1,5 (et donc coût et calories × 1,5).
+ */
+export function scaleRecipe(recipe, servings) {
+  const base = recipe?.servings || 1;
+  const factor = servings ? servings / base : 1;
+  if (!recipe || factor === 1) return recipe;
+  return {
+    ...recipe,
+    ingredients: (recipe.ingredients ?? []).map((ri) => ({ ...ri, quantity: Number(ri.quantity) * factor })),
+  };
+}

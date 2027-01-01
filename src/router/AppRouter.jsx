@@ -21,6 +21,7 @@ const AppRouter = () => {
         <Route index element={<Home />} />
         <Route path="recettes" element={<Recipes />} />
         <Route path="recettes/:id" element={<RecipeDetail />} />
+        <Route path="recettes/:id/modifier" element={<AddRecipe />} />
         <Route path="selectionner-recette" element={<SelectRecipeForPlanning />} />
         <Route path="planification" element={<Planning />} />
         <Route path="ajouter-recette" element={<AddRecipe />} />

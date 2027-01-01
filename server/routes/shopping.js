@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { handleValidationErrors } from '../lib/validation.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getWeekDates } from './planning.js';
-import { convertQuantity, effectiveIngredient, ingredientCost } from '../../shared/recipeMath.js';
+import { convertQuantity, effectiveIngredient, ingredientCost, scaleRecipe } from '../../shared/recipeMath.js';
 
 // Listes de courses : chaque utilisateur ne voit et ne modifie que les siennes.
 const router = express.Router();
@@ -53,17 +53,6 @@ export function aggregateIngredients(recipes) {
     quantity: Math.round(quantity * 100) / 100,
     estimatedPrice: priced ? Math.round(estimatedPrice * 100) / 100 : null,
   }));
-}
-
-/**
- * Recette mise à l'échelle des portions prévues pour le repas :
- * 6 portions d'une recette pour 4 = quantités × 1,5 (et donc coût × 1,5).
- */
-export function scaleRecipe(recipe, servings) {
-  const base = recipe.servings || 1;
-  const factor = servings ? servings / base : 1;
-  if (factor === 1) return recipe;
-  return { ...recipe, ingredients: recipe.ingredients.map((ri) => ({ ...ri, quantity: Number(ri.quantity) * factor })) };
 }
 
 /** Charge une liste appartenant à l'utilisateur connecté (404 sinon). */

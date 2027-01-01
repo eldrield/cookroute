@@ -1,18 +1,53 @@
+import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { recipeCost, recipeCalories, recipePackagesCost, ingredientCost } from '../../shared/recipeMath.js';
+import { recipeCost, recipeCalories, recipePackagesCost, ingredientCost, scaleRecipe } from '../../shared/recipeMath.js';
 import { useRecipes } from '../context/RecipeContext';
 import { useI18n } from '../context/I18nContext';
+import { useAuth } from '../context/AuthContext';
+import AddToPlanning from '../components/AddToPlanning';
+
+const formatQuantity = (q) => Number(Number(q).toFixed(2)).toLocaleString('fr-CA');
 
 const RecipeDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { recipes } = useRecipes();
+  const { recipes, savedRecipes, getRecipe, deleteRecipe, isSaved, toggleSaved, loading } = useRecipes();
   const { formatPrice } = useI18n();
-  
-  // Trouver la recette par ID
-  const recipe = recipes.find(r => r.id === parseInt(id));
-  
-  if (!recipe) {
+  const { user } = useAuth();
+  const recipeId = parseInt(id);
+
+  // La recette est d'abord cherchée dans la liste déjà chargée, sinon demandée à l'API (lien direct)
+  const listed = recipes.find((r) => r.id === recipeId) ?? savedRecipes.find((r) => r.id === recipeId);
+  const [fetched, setFetched] = useState(null);
+  const [notFound, setNotFound] = useState(false);
+  const [servings, setServings] = useState(null);
+  const [showPlanning, setShowPlanning] = useState(false);
+  const [actionError, setActionError] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (listed || loading || !recipeId) return;
+    let cancelled = false;
+    getRecipe(recipeId)
+      .then((r) => !cancelled && setFetched(r))
+      .catch(() => !cancelled && setNotFound(true));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recipeId, listed, loading]);
+
+  const baseRecipe = listed ?? (fetched?.id === recipeId ? fetched : null);
+
+  if (!baseRecipe && !notFound) {
+    return (
+      <div className="min-h-screen bg-light-gray-50 dark:bg-gray-900 py-8 text-center text-light-gray-500 dark:text-gray-400">
+        Chargement de la recette…
+      </div>
+    );
+  }
+
+  if (!baseRecipe) {
     return (
       <div className="min-h-screen bg-light-gray-50 dark:bg-gray-900 py-8 transition-colors">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -35,6 +70,36 @@ const RecipeDetail = () => {
       </div>
     );
   }
+
+  // Portions affichées : par défaut celles de la recette, quantités et coûts suivent
+  const baseServings = baseRecipe.servings || 1;
+  const shownServings = servings ?? baseServings;
+  const recipe = scaleRecipe(baseRecipe, shownServings);
+  const isOwner = !!user && (baseRecipe.userId === user.id || user.role === 'ADMIN');
+  const saved = isSaved(baseRecipe.id);
+
+  const handleSave = async () => {
+    if (!user) return navigate('/connexion');
+    setActionError(null);
+    try {
+      await toggleSaved(baseRecipe);
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Supprimer « ${baseRecipe.name} » ? Elle sera aussi retirée de votre planning.`)) return;
+    setDeleting(true);
+    setActionError(null);
+    try {
+      await deleteRecipe(baseRecipe.id);
+      navigate('/recettes');
+    } catch (err) {
+      setActionError(err.message);
+      setDeleting(false);
+    }
+  };
 
   // Calculer le coût total de la recette
   const calculateRecipeCost = () => recipeCost(recipe);
@@ -112,21 +177,94 @@ const RecipeDetail = () => {
                 </div>
               </div>
               
+              {/* Portions */}
+              <div className="flex flex-wrap items-center gap-3 mb-4">
+                <span className="text-sm text-light-gray-600 dark:text-gray-300">Portions</span>
+                <div className="flex items-center rounded-lg border border-light-gray-300 dark:border-gray-600">
+                  <button
+                    type="button"
+                    aria-label="Une portion de moins"
+                    onClick={() => setServings(Math.max(1, shownServings - 1))}
+                    className="px-3 py-1 text-lg text-light-gray-700 dark:text-gray-200 disabled:opacity-40"
+                    disabled={shownServings <= 1}
+                  >
+                    −
+                  </button>
+                  <span className="min-w-[2.5rem] text-center font-semibold text-light-gray-900 dark:text-white">{shownServings}</span>
+                  <button
+                    type="button"
+                    aria-label="Une portion de plus"
+                    onClick={() => setServings(Math.min(50, shownServings + 1))}
+                    className="px-3 py-1 text-lg text-light-gray-700 dark:text-gray-200 disabled:opacity-40"
+                    disabled={shownServings >= 50}
+                  >
+                    +
+                  </button>
+                </div>
+                {shownServings !== baseServings && (
+                  <button type="button" onClick={() => setServings(null)} className="text-sm text-light-blue-600 dark:text-light-blue-400">
+                    Revenir à {baseServings}
+                  </button>
+                )}
+                <span className="text-sm text-light-gray-500 dark:text-gray-400">
+                  {formatPrice(totalCost / shownServings)} / portion
+                </span>
+              </div>
+
               {/* Actions */}
               <div className="flex flex-wrap gap-3">
-                <button className="bg-light-blue-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-light-blue-700 transition-colors">
-                  ⭐ Sauvegarder
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  aria-pressed={saved}
+                  className={`px-5 py-2 rounded-lg font-semibold transition-colors ${
+                    saved
+                      ? 'bg-yellow-100 text-yellow-800 hover:bg-yellow-200 dark:bg-yellow-900/40 dark:text-yellow-300'
+                      : 'bg-light-blue-600 text-white hover:bg-light-blue-700'
+                  }`}
+                >
+                  {saved ? '★ Sauvegardée' : '☆ Sauvegarder'}
                 </button>
-                <button className="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors">
+                <button
+                  type="button"
+                  onClick={() => (user ? setShowPlanning((v) => !v) : navigate('/connexion'))}
+                  aria-expanded={showPlanning}
+                  className="bg-green-600 text-white px-5 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors"
+                >
                   📋 Ajouter au planning
                 </button>
-                <button className="border border-light-gray-300 dark:border-gray-600 text-light-gray-700 dark:text-gray-300 px-6 py-2 rounded-lg font-semibold hover:bg-light-gray-50 dark:hover:bg-gray-700 transition-colors">
-                  ✏️ Modifier
-                </button>
+                {isOwner && (
+                  <>
+                    <Link
+                      to={`/recettes/${baseRecipe.id}/modifier`}
+                      className="border border-light-gray-300 dark:border-gray-600 text-light-gray-700 dark:text-gray-300 px-5 py-2 rounded-lg font-semibold hover:bg-light-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      ✏️ Modifier
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleDelete}
+                      disabled={deleting}
+                      className="border border-red-300 dark:border-red-700 text-red-700 dark:text-red-400 px-5 py-2 rounded-lg font-semibold hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
+                    >
+                      🗑️ {deleting ? 'Suppression…' : 'Supprimer'}
+                    </button>
+                  </>
+                )}
               </div>
+              {actionError && <p className="mt-3 text-sm text-red-600">{actionError}</p>}
+              {showPlanning && (
+                <AddToPlanning recipe={baseRecipe} defaultServings={shownServings} onDone={() => setShowPlanning(false)} />
+              )}
             </div>
           </div>
         </div>
+
+        {baseRecipe.description && (
+          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-8 text-light-gray-700 dark:text-gray-300 whitespace-pre-line transition-colors">
+            {baseRecipe.description}
+          </div>
+        )}
 
         <div className="grid lg:grid-cols-2 gap-8">
           {/* Ingrédients */}
@@ -155,7 +293,7 @@ const RecipeDetail = () => {
                           )}
                         </div>
                         <div className="text-sm text-light-gray-600 dark:text-gray-300">
-                          {ingredient.quantity} {ingredient.unit}
+                          {formatQuantity(ingredient.quantity)} {ingredient.unit}
                         </div>
                       </div>
                       {lineCost > 0 && (

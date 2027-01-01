@@ -22,26 +22,38 @@ export const dateOfDay = (mondayISO, dayKey) => {
   return toISODate(d);
 };
 
-export const emptyWeek = () => Object.fromEntries(DAY_KEYS.map((k) => [k, { matin: '', midi: '', soir: '' }]));
+export const emptyWeek = () => Object.fromEntries(DAY_KEYS.map((k) => [k, { matin: null, midi: null, soir: null }]));
 
 export const planningService = {
-  /** Planning de la semaine, sous la forme { lundi: { matin: 'Nom de recette', … }, … }. */
+  /**
+   * Planning de la semaine : { lundi: { matin: { recipeId, name, servings, recipeServings } | null, … }, … }.
+   * `servings` : portions prévues pour ce repas (par défaut celles de la recette).
+   */
   async getWeek(mondayISO) {
     const data = await apiFetch(`/planning?week=${mondayISO}`);
     const week = emptyWeek();
     data.weekDates.forEach((date, i) => {
       const slots = data.planning[date];
       for (const [mealKey, mealType] of Object.entries(MEAL_TYPES)) {
-        week[DAY_KEYS[i]][mealKey] = slots?.[mealType]?.recipe?.name ?? '';
+        const meal = slots?.[mealType];
+        week[DAY_KEYS[i]][mealKey] = meal?.recipe
+          ? {
+              recipeId: meal.recipe.id,
+              name: meal.recipe.name,
+              recipeServings: meal.recipe.servings || 1,
+              servings: meal.servings ?? meal.recipe.servings ?? 1,
+            }
+          : null;
       }
     });
     return week;
   },
 
-  setMeal(dateISO, mealKey, recipeId) {
+  /** Planifie une recette. `servings` absent : on garde les portions déjà choisies pour ce repas. */
+  setMeal(dateISO, mealKey, recipeId, servings) {
     return apiFetch(`/planning/${dateISO}/${MEAL_TYPES[mealKey]}`, {
       method: 'PUT',
-      body: JSON.stringify({ recipeId }),
+      body: JSON.stringify(servings === undefined ? { recipeId } : { recipeId, servings }),
     });
   },
 
